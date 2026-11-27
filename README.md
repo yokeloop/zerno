@@ -1,31 +1,31 @@
 # zerno
 
-Творческий эксперимент [yokeloop](https://github.com/yokeloop): агент помогает фотографу, а зерно замысла остаётся за художником.
+A creative experiment by [yokeloop](https://github.com/yokeloop): an agent helps a photographer, and the seed of the idea stays with the artist.
 
-Фотографии выходят в Instagram: [@helios_m42](https://www.instagram.com/helios_m42/).
+The photographs are published on Instagram: [@helios_m42](https://www.instagram.com/helios_m42/).
 
-## Замысел
+## The idea
 
-Зерно — это и зерно плёнки, и то, из чего вырастает работа. Кадр, свет, момент, цвет и порядок кадров в серии выбирает художник. Агент берёт на себя ремесло вокруг этого выбора:
+*Zerno* is Russian for "grain": the grain of film, and the seed a work grows from. The artist chooses the frame, the light, the moment, the colour and the order of frames in a series. The agent takes on the craft around that choice:
 
-- разбирает карту камеры и раскладывает кадры по дням и местам;
-- предлагает отбор и объясняет, чем кадр сильнее соседа;
-- выравнивает горизонт и вертикали, готовит выгрузку под формат Instagram;
-- собирает пост: кадры, подпись, лист предпросмотра;
-- ставит пост в очередь публикации и проверяет, что он вышел.
+- unpacks the camera card and sorts the frames by day and place;
+- proposes a selection and explains why one frame is stronger than its neighbour;
+- levels the horizon and the verticals, prepares the export for Instagram's format;
+- assembles a post: the frames, the caption, the preview sheet;
+- puts the post into the publishing queue and checks that it went out.
 
-Правку художника агент не трогает без его слова. Оценки и выбор кадров ставит только художник.
+The agent never changes the artist's edits without the artist's word. Ratings and the choice of frames are the artist's alone.
 
-## Правила
+## Rules
 
-- Ценность кадра — только художественная: свет, форма, момент, порядок.
-- Горизонт выровнен, вертикали вертикальны.
-- Одна страна в посте, кадр не повторяется в разных постах.
-- Стрит, а не семейный альбом: личных кадров не больше одного на пост.
-- Подписи на английском, без эмодзи.
+- A frame is valued for its art only: light, form, moment, order.
+- Horizons are level, verticals are vertical.
+- One country per post; a frame never repeats across posts.
+- Street, not a family album: at most one personal frame per post.
+- Captions are in English, no emoji.
 
-## Состояние
+## Status
 
-Проект только заведён. Сейчас серия «Спектр» публикуется по-старому, и до её конца отсюда ничего не публикуется. Код публикации и правила обработки переедут сюда отдельными задачами.
+The project has just been set up. The series "Spectrum" is still published the old way, and nothing is published from here until it ends. The publishing code and the processing rules move here as separate tasks.
 
-Задачи ведутся в YouTrack yokeloop, проект ZRN.
+Tasks live in yokeloop's YouTrack, project ZRN.
