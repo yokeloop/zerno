@@ -77,3 +77,21 @@ test("prepare: a built run that is neither kept nor undone refuses a new run", (
   assert.throws(() => prepare(deps, {}), new RegExp(`the run ${basename(dir)} is built: zerno series keep or zerno series undo first`));
   assert.equal(readdirSync(join(root, "_series")).length, 1);
 });
+
+test("prepare: a prepare that stopped does not block the next one", () => {
+  const root = mkdtempSync(join(tmpdir(), "zerno-"));
+  const cat = fakeCatalog(rows25().slice(0, 2), plainAll(2));
+  const deps = fakeDeps(root, cat);
+  const realApply = cat.apply;
+  let n = 0;
+  cat.apply = (id, ops) => {
+    if (++n === 2) throw new Error("OmaRAW is open");
+    return realApply(id, ops);
+  };
+  assert.throws(() => prepare(deps, {}), /OmaRAW is open/);
+  cat.apply = realApply;
+  deps.now = () => new Date("2026-12-06T05:01:00Z");
+  assert.equal(prepare(deps, {}), true);
+  assert.equal(readdirSync(join(root, "_series")).length, 2);
+  assert.equal(readRun(latestRun(root)!).frames.length, 2);
+});

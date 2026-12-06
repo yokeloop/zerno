@@ -52,12 +52,13 @@ export function newRunDir(root: string, now: Date): string {
   return dir;
 }
 
-/** The last run folder by name, or null. */
+/** The last run folder with a run.json by name, or null. */
 export function latestRun(root: string): string | null {
   const base = seriesDir(root);
   if (!existsSync(base)) return null;
   const names = readdirSync(base)
-    .filter((n) => statSync(join(base, n)).isDirectory())
+    // a folder without run.json is a prepare that stopped: nothing to build, keep or undo
+    .filter((n) => statSync(join(base, n)).isDirectory() && existsSync(join(base, n, "run.json")))
     .sort();
   return names.length ? join(base, names[names.length - 1]) : null;
 }
