@@ -10,7 +10,7 @@ export function contentType(name: string): string {
   if (/\.jpe?g$/i.test(name)) return "image/jpeg";
   if (/\.txt$/i.test(name)) return "text/plain; charset=utf-8";
   if (/\.json$/i.test(name)) return "application/json";
-  throw new Error(`${name}: неизвестный тип файла`);
+  throw new Error(`${name}: unknown file type`);
 }
 
 export function objectKey(prefix: string, dir: string, file: string): string {
@@ -46,7 +46,7 @@ export function s3Storage(s3: S3Config, client: S3Client = bucketClient(s3)): St
 }
 
 export async function fetchHead(url: string): Promise<Head> {
-  const res = await fetch(url, { method: "HEAD", headers: { "User-Agent": "photo-post", "Cache-Control": "no-cache" } });
+  const res = await fetch(url, { method: "HEAD", headers: { "User-Agent": "zerno", "Cache-Control": "no-cache" } });
   const len = res.headers.get("content-length");
   return { status: res.status, type: res.headers.get("content-type"), length: len === null ? null : Number(len) };
 }
@@ -56,7 +56,7 @@ export async function verifyUrls(storage: Storage, urls: string[]): Promise<stri
   const problems: string[] = [];
   const heads = await Promise.all(urls.map((u) => storage.head(u).catch((e: Error) => ({ status: 0, type: e.message, length: null }))));
   heads.forEach((h, i) => {
-    if (h.status !== 200 || !h.type?.startsWith("image/jpeg")) problems.push(`${urls[i]}: HTTP ${h.status}, ${h.type ?? "без Content-Type"}`);
+    if (h.status !== 200 || !h.type?.startsWith("image/jpeg")) problems.push(`${urls[i]}: HTTP ${h.status}, ${h.type ?? "no Content-Type"}`);
   });
   return problems;
 }

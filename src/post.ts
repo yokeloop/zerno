@@ -31,7 +31,7 @@ export interface Post {
   caption_file: string;
   alt_text: Record<string, string> | null;
   urls: string[] | null;
-  // UTC instant a queued post goes out at (photo-post schedule)
+  // UTC instant a queued post goes out at (zerno schedule)
   publish_at?: string | null;
   instagram: InstagramBlock | null;
   // stage 3: Threads; kept null until the tool learns to post there
@@ -63,15 +63,15 @@ export function nextNumber(root: string): string {
 export function resolvePost(root: string, ref: string): string {
   if (ref.includes("/") || ref === "." || ref === "..") {
     const dir = resolve(ref);
-    if (!existsSync(dir) || !statSync(dir).isDirectory()) throw new Error(`нет папки ${dir}`);
+    if (!existsSync(dir) || !statSync(dir).isDirectory()) throw new Error(`no folder ${dir}`);
     return dir;
   }
   const dirs = listPostDirs(root);
   const hits = /^\d{1,3}$/.test(ref)
     ? dirs.filter((d) => d.slice(0, 3) === ref.padStart(3, "0"))
     : dirs.filter((d) => d === ref);
-  if (hits.length === 0) throw new Error(`пост ${ref} не найден в ${root}`);
-  if (hits.length > 1) throw new Error(`номер ${ref} у нескольких папок: ${hits.join(", ")}`);
+  if (hits.length === 0) throw new Error(`post ${ref} not found in ${root}`);
+  if (hits.length > 1) throw new Error(`number ${ref} belongs to several folders: ${hits.join(", ")}`);
   return join(root, hits[0]);
 }
 
@@ -128,12 +128,12 @@ export function hasPost(dir: string): boolean {
 
 export function readPost(dir: string): Post {
   const path = postPath(dir);
-  if (!existsSync(path)) throw new Error(`нет ${path}: сначала photo-post new <slug>`);
+  if (!existsSync(path)) throw new Error(`no ${path}: zerno new <slug> first`);
   let raw: unknown;
   try {
     raw = JSON.parse(readFileSync(path, "utf8"));
   } catch (e) {
-    throw new Error(`${path}: не JSON: ${(e as Error).message}`);
+    throw new Error(`${path}: not JSON: ${(e as Error).message}`);
   }
   return normalize(raw, dir);
 }
@@ -151,7 +151,7 @@ export function addEvent(post: Post, event: string, details: Record<string, unkn
 
 export function readCaption(dir: string, post: Post): string {
   const path = join(dir, post.caption_file || "caption.txt");
-  if (!existsSync(path)) throw new Error(`нет ${path}`);
+  if (!existsSync(path)) throw new Error(`no ${path}`);
   return readFileSync(path, "utf8").replace(/\s+$/, "");
 }
 

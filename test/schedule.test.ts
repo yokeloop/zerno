@@ -11,7 +11,7 @@ test("zonedToUtc: Bangkok is UTC+7, across a day boundary; bad input refused", (
   assert.equal(zonedToUtc("2026-10-22", "19:00"), "2026-10-22T12:00:00Z");
   assert.equal(zonedToUtc("2026-10-22", "02:30"), "2026-10-21T19:30:00Z");
   assert.equal(zonedToUtc("2026-03-29", "02:30", "Europe/Berlin"), "2026-03-29T01:30:00Z");
-  assert.throws(() => zonedToUtc("2026-02-30", "19:00"), /не существует/);
+  assert.throws(() => zonedToUtc("2026-02-30", "19:00"), /does not exist/);
   assert.throws(() => zonedToUtc("22.10.2026", "19:00"), /YYYY-MM-DD/);
   assert.throws(() => zonedToUtc("2026-10-22", "7pm"), /HH:MM/);
 });

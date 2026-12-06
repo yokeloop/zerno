@@ -21,8 +21,8 @@ test("checkFrames: ten square sRGB JPEGs pass", () => {
 });
 
 test("checkFrames: count, format, size, width, aspect and stray names are errors", () => {
-  assert.match(checkFrames([], []).errors[0], /кадров 0/);
-  assert.match(checkFrames(Array.from({ length: 11 }, (_, i) => frame(`${i}.jpg`)), []).errors[0], /кадров 11/);
+  assert.match(checkFrames([], []).errors[0], /frames 0/);
+  assert.match(checkFrames(Array.from({ length: 11 }, (_, i) => frame(`${i}.jpg`)), []).errors[0], /frames 11/);
   const r = checkFrames(
     [
       frame("01-png.jpg", 1440, 1440, { format: "PNG" }),
@@ -49,14 +49,14 @@ test("hashtags and captionLength count Cyrillic and emoji as one character each"
 });
 
 test("checkCaption: over 2200 characters or 30 hashtags is an error", () => {
-  assert.deepEqual(checkCaption("ок #a").errors, []);
+  assert.deepEqual(checkCaption("ok #a").errors, []);
   assert.match(checkCaption("я".repeat(2201)).errors[0], /2201/);
-  assert.match(checkCaption(Array.from({ length: 31 }, (_, i) => `#t${i}`).join(" ")).errors[0], /хештегов 31/);
-  assert.match(checkCaption(null).errors[0], /нет файла/);
+  assert.match(checkCaption(Array.from({ length: 31 }, (_, i) => `#t${i}`).join(" ")).errors[0], /hashtags 31/);
+  assert.match(checkCaption(null).errors[0], /no caption file/);
 });
 
 test("checkShape: a fresh post matches its folder; a wrong number and status are errors", () => {
-  const p = emptyPost("003", "one-day-evening", "Сет 02");
+  const p = emptyPost("003", "one-day-evening", "Set 02");
   p.frames = ["01-a.jpg"];
   assert.deepEqual(checkShape(p, "003-one-day-evening", ["01-a.jpg"]).errors, []);
   const bad = { ...p, number: "004", status: "done" as any };
@@ -67,9 +67,9 @@ test("checkShape: a fresh post matches its folder; a wrong number and status are
 test("checkShape: stale frames warn on draft, fail on approved; urls must follow frames", () => {
   const p = emptyPost("003", "x", null);
   p.frames = ["01-a.jpg"];
-  assert.match(checkShape(p, "003-x", ["01-a.jpg", "02-b.jpg"]).warnings[0], /upload обновит/);
+  assert.match(checkShape(p, "003-x", ["01-a.jpg", "02-b.jpg"]).warnings[0], /upload will update/);
   p.status = "approved";
-  assert.match(checkShape(p, "003-x", ["01-a.jpg", "02-b.jpg"]).errors[0], /не совпадают/);
+  assert.match(checkShape(p, "003-x", ["01-a.jpg", "02-b.jpg"]).errors[0], /do not match/);
   p.status = "draft";
   p.urls = ["https://img.example/photo/posts/003-x/02-b.jpg"];
   assert.match(checkShape(p, "003-x", ["01-a.jpg"]).errors[0], /urls/);

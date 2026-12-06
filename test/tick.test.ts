@@ -46,7 +46,7 @@ function seed(...posts: Post[]): Record<string, string> {
   const out: Record<string, string> = {};
   for (const p of posts) {
     out[`posts/${p.number}-x/post.json`] = JSON.stringify(p);
-    out[`posts/${p.number}-x/caption.txt`] = `подпись ${p.number}\n`;
+    out[`posts/${p.number}-x/caption.txt`] = `caption ${p.number}\n`;
     out[`posts/${p.number}-x/01-a.jpg`] = "jpg";
   }
   return out;
@@ -123,7 +123,7 @@ test("tick: publishes only the oldest due post, writes post.json back, removes t
   assert.equal(b.writes[0], "posts/004-x/.publishing");
   assert.equal(b.writes.at(-1), "rm posts/004-x/.publishing");
   const carousel = calls.find((c) => c.params.media_type === "CAROUSEL")!;
-  assert.equal(carousel.params.caption, "подпись 004");
+  assert.equal(carousel.params.caption, "caption 004");
   assert.ok(calls.filter((c) => c.params.image_url).every((c) => c.params.image_url.startsWith("https://img.example/photo/posts/004-x/")));
 });
 
@@ -132,19 +132,19 @@ test("tick: a marker under 30 minutes old waits; an older one is taken over", as
   const held = memBucket({ ...seed(p), "posts/003-x/.publishing": JSON.stringify({ at: "2026-10-22T11:50:00Z", host: "dirac", pid: 1 }) });
   const r1 = deps(held.client, fakeApi().api);
   assert.deepEqual(await tick(r1.d), { ok: true, published: null });
-  assert.match(r1.lines.join("\n"), /занят другим запуском/);
+  assert.match(r1.lines.join("\n"), /held by another run/);
   assert.deepEqual(held.writes, []);
   const stale = memBucket({ ...seed(p), "posts/003-x/.publishing": JSON.stringify({ at: "2026-10-22T11:00:00Z", host: "dirac", pid: 1 }) });
   const r2 = deps(stale.client, fakeApi().api);
   assert.equal((await tick(r2.d)).published, "003-x");
-  assert.match(r2.lines.join("\n"), /старше 30 минут/);
+  assert.match(r2.lines.join("\n"), /older than 30 minutes/);
 });
 
 test("tick: a post more than 36 hours late is still published and the delay logged", async () => {
   const b = memBucket(seed(post("003", "2026-10-20T12:00:00Z")));
   const { d, lines } = deps(b.client, fakeApi().api);
   assert.equal((await tick(d)).published, "003-x");
-  assert.match(lines.join("\n"), /опаздывает на 48 ч/);
+  assert.match(lines.join("\n"), /late by 48 h/);
   assert.equal(b.json("posts/003-x/post.json").history[1].late_hours, 48);
 });
 
@@ -159,7 +159,7 @@ test("tick: a refusal (dead frame URL, missing caption) takes the post off the q
   const p = b.json("posts/003-x/post.json");
   assert.equal(p.status, "approved");
   assert.equal(p.history.at(-1)!.event, "tick_refused");
-  assert.ok((p.history.at(-1)!.problems as string[]).some((x) => /нет файла подписи/.test(x)));
+  assert.ok((p.history.at(-1)!.problems as string[]).some((x) => /no caption file/.test(x)));
   assert.ok(calls.every((c) => c.method === "GET"));
   assert.equal(b.objects.has("posts/003-x/.publishing"), false);
 });
@@ -190,7 +190,7 @@ test("tick: unscheduled on the laptop between list and marker is skipped", async
   const { api, calls } = fakeApi();
   const { d, lines } = deps(b.client, api);
   assert.deepEqual(await tick(d), { ok: true, published: null });
-  assert.match(lines.join("\n"), /уже approved/);
+  assert.match(lines.join("\n"), /already approved/);
   assert.equal(calls.length, 0);
 });
 
@@ -201,5 +201,5 @@ test("tick --dry-run: checks, creates nothing, writes nothing", async () => {
   assert.deepEqual(await tick(d), { ok: true, published: null });
   assert.deepEqual(b.writes, []);
   assert.ok(calls.every((c) => c.method === "GET"));
-  assert.match(lines.join("\n"), /можно публиковать/);
+  assert.match(lines.join("\n"), /ok to publish/);
 });

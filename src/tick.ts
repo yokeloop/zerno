@@ -32,7 +32,7 @@ export async function listBucketPosts(client: S3Client, prefix: string, log: (m:
     try {
       out.push({ dir, post: normalize(JSON.parse(text), dir), text, lastModified: o.lastModified });
     } catch (e) {
-      log(`${o.key}: не JSON (${(e as Error).message}), пропущен`);
+      log(`${o.key}: not JSON (${(e as Error).message}), skipped`);
     }
   }
   return out.sort((a, b) => a.dir.localeCompare(b.dir));
@@ -68,7 +68,7 @@ async function saveWithRetry(deps: TickDeps, key: string, post: Post): Promise<v
       return;
     } catch (e) {
       if (attempt >= 3) throw e;
-      deps.log(`post.json не записан (${(e as Error).message}), попытка ${attempt + 1}`);
+      deps.log(`post.json not written (${(e as Error).message}), attempt ${attempt + 1}`);
       await deps.sleep(2000 * attempt);
     }
   }
@@ -80,16 +80,16 @@ export async function tick(deps: TickDeps): Promise<TickResult> {
   const due = dueEntries(entries, at);
   if (!due.length) return { ok: true, published: null };
   const { dir } = due[0];
-  if (due.length > 1) deps.log(`к публикации ${due.length}: ${due.map((e) => e.dir).join(", ")}; за этот запуск — только ${dir}`);
+  if (due.length > 1) deps.log(`due for publishing ${due.length}: ${due.map((e) => e.dir).join(", ")}; this run takes only ${dir}`);
   const key = (file: string) => objectKey(deps.prefix, dir, file);
 
   const marker = parseMarker((await deps.client.get(key(".publishing")))?.toString("utf8") ?? null);
   const lock = lockState(marker, at);
   if (lock === "held") {
-    deps.out(`tick: ${dir} занят другим запуском (${marker!.host}, с ${marker!.at}); жду следующего`);
+    deps.out(`tick: ${dir} held by another run (${marker!.host}, since ${marker!.at}); waiting for the next one`);
     return { ok: true, published: null };
   }
-  if (lock === "stale") deps.log(`метка .publishing от ${marker!.host} (${marker!.at || "без даты"}) старше 30 минут: прошлый запуск упал, продолжаю`);
+  if (lock === "stale") deps.log(`.publishing marker from ${marker!.host} (${marker!.at || "no date"}) older than 30 minutes: the last run crashed, going on`);
 
   const captionBuf = await deps.client.get(key(due[0].post.caption_file || "caption.txt"));
   const caption = captionBuf === null ? null : captionBuf.toString("utf8").replace(/\s+$/, "");
@@ -97,9 +97,9 @@ export async function tick(deps: TickDeps): Promise<TickResult> {
 
   if (deps.dryRun) {
     const pf = await preflight(due[0].post, captionErrors, { ig: deps.ig, storage: deps.storage, log: deps.log, save: async () => {} }, "queued");
-    for (const p of pf.problems) deps.out(`  ОТКАЗ: ${p}`);
-    const late = isLate(due[0].post, at) ? `, опоздание ${lateHours(due[0].post, at)} ч` : "";
-    deps.out(`tick --dry-run: ${dir} (${formatLocal(String(due[0].post.publish_at))}${late}) — ${pf.ok ? "можно публиковать" : "публиковать нельзя"}; ничего не создано`);
+    for (const p of pf.problems) deps.out(`  REFUSED: ${p}`);
+    const late = isLate(due[0].post, at) ? `, late by ${lateHours(due[0].post, at)} h` : "";
+    deps.out(`tick --dry-run: ${dir} (${formatLocal(String(due[0].post.publish_at))}${late}) — ${pf.ok ? "ok to publish" : "publishing refused"}; nothing created`);
     return { ok: pf.ok, published: null };
   }
 
@@ -107,42 +107,42 @@ export async function tick(deps: TickDeps): Promise<TickResult> {
   try {
     // re-read under the marker: the laptop may have unscheduled it meanwhile
     const fresh = await deps.client.get(key("post.json"));
-    if (fresh === null) throw new Error(`${key("post.json")} пропал`);
+    if (fresh === null) throw new Error(`${key("post.json")} is gone`);
     const post = normalize(JSON.parse(fresh.toString("utf8")), dir);
     if (post.status !== "queued" || post.instagram?.media_id) {
-      deps.out(`tick: ${dir} уже ${post.status}, пропускаю`);
+      deps.out(`tick: ${dir} already ${post.status}, skipping`);
       return { ok: true, published: null };
     }
     const save = (p: Post) => saveWithRetry(deps, key("post.json"), p);
     const pdeps = { ig: deps.ig, storage: deps.storage, log: deps.log, save };
     const pf = await preflight(post, captionErrors, pdeps, "queued");
     if (!pf.ok) {
-      for (const p of pf.problems) deps.out(`  ОТКАЗ: ${p}`);
+      for (const p of pf.problems) deps.out(`  REFUSED: ${p}`);
       post.status = "approved";
       addEvent(post, "tick_refused", { by: deps.host, problems: pf.problems });
       await save(post);
-      deps.out(`tick: ${dir} снят с очереди (status approved), причины — в history`);
+      deps.out(`tick: ${dir} taken off the queue (status approved), the reasons are in history`);
       return { ok: false, published: null };
     }
     const late = isLate(post, at) ? lateHours(post, at) : 0;
-    if (late) deps.out(`tick: ${dir} опаздывает на ${late} ч (publish_at ${post.publish_at}), публикую`);
+    if (late) deps.out(`tick: ${dir} late by ${late} h (publish_at ${post.publish_at}), publishing`);
     addEvent(post, "publish_started", { by: deps.host, ...(late ? { late_hours: late } : {}) });
     await save(post);
     try {
       await publish(post, caption as string, pdeps);
     } catch (e) {
-      deps.out(`  ОШИБКА: ${(e as Error).message}`);
+      deps.out(`  ERROR: ${(e as Error).message}`);
       if (failuresSinceScheduled(post) >= MAX_FAILURES) {
         post.status = "approved";
-        addEvent(post, "unqueued", { by: deps.host, reason: `${MAX_FAILURES} сбоя подряд` });
+        addEvent(post, "unqueued", { by: deps.host, reason: `${MAX_FAILURES} failures in a row` });
         await save(post);
-        deps.out(`tick: ${dir} — ${MAX_FAILURES} сбоя подряд, снят с очереди (status approved)`);
-      } else deps.out(`tick: ${dir} — сбой, повтор на следующем запуске`);
+        deps.out(`tick: ${dir} — ${MAX_FAILURES} failures in a row, taken off the queue (status approved)`);
+      } else deps.out(`tick: ${dir} — failed, retry on the next run`);
       return { ok: false, published: null };
     }
-    deps.out(`tick: опубликован ${dir}: ${post.instagram?.media_id} ${post.instagram?.permalink ?? "(permalink не получен)"}`);
+    deps.out(`tick: published ${dir}: ${post.instagram?.media_id} ${post.instagram?.permalink ?? "(permalink not received)"}`);
     return { ok: true, published: dir };
   } finally {
-    await deps.client.remove(key(".publishing")).catch((e: Error) => deps.log(`метка .publishing не снята: ${e.message}`));
+    await deps.client.remove(key(".publishing")).catch((e: Error) => deps.log(`.publishing marker not removed: ${e.message}`));
   }
 }

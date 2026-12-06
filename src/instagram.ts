@@ -13,7 +13,7 @@ export type Api = (method: "GET" | "POST", url: string, params: Params) => Promi
 export const fetchApi: Api = async (method, url, params) => {
   const u = new URL(url);
   let body: string | undefined;
-  const headers: Record<string, string> = { "User-Agent": "photo-post", Accept: "application/json" };
+  const headers: Record<string, string> = { "User-Agent": "zerno", Accept: "application/json" };
   if (method === "GET") for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
   else {
     headers["Content-Type"] = "application/x-www-form-urlencoded";
@@ -76,13 +76,13 @@ export async function createImage(ig: Ig, imageUrl: string, opts: { carouselItem
   if (opts.caption !== undefined) p.caption = opts.caption;
   if (opts.altText) p.alt_text = opts.altText;
   const r = await call(ig, "POST", `${ig.cfg.userId}/media`, p);
-  if (!r?.id) throw new Error("media: в ответе нет id");
+  if (!r?.id) throw new Error("media: no id in the response");
   return String(r.id);
 }
 
 export async function createCarousel(ig: Ig, children: string[], caption: string): Promise<string> {
   const r = await call(ig, "POST", `${ig.cfg.userId}/media`, { media_type: "CAROUSEL", children: children.join(","), caption });
-  if (!r?.id) throw new Error("media CAROUSEL: в ответе нет id");
+  if (!r?.id) throw new Error("media CAROUSEL: no id in the response");
   return String(r.id);
 }
 
@@ -93,19 +93,19 @@ export async function waitFinished(ig: Ig, ids: string[]): Promise<void> {
   for (let round = 0; ; round++) {
     const states = await Promise.all(pending.map((id) => containerStatus(ig, id)));
     const bad = pending.filter((_, i) => states[i] === "ERROR" || states[i] === "EXPIRED");
-    if (bad.length) throw new Error(`контейнеры ${bad.join(", ")}: ${bad.map((id) => states[pending.indexOf(id)]).join(", ")}`);
+    if (bad.length) throw new Error(`containers ${bad.join(", ")}: ${bad.map((id) => states[pending.indexOf(id)]).join(", ")}`);
     pending = pending.filter((_, i) => states[i] !== "FINISHED");
     if (!pending.length) return;
     if (Date.now() + POLL_MS > deadline || round * POLL_MS >= POLL_LIMIT_MS)
-      throw new Error(`контейнеры не готовы за 5 минут: ${pending.join(", ")}`);
-    ig.log(`ждём ${pending.length} контейнер(ов): ${[...new Set(states)].join(", ")}`);
+      throw new Error(`containers not ready within 5 minutes: ${pending.join(", ")}`);
+    ig.log(`waiting for ${pending.length} container(s): ${[...new Set(states)].join(", ")}`);
     await ig.sleep(POLL_MS);
   }
 }
 
 export async function publishContainer(ig: Ig, creationId: string): Promise<string> {
   const r = await call(ig, "POST", `${ig.cfg.userId}/media_publish`, { creation_id: creationId });
-  if (!r?.id) throw new Error("media_publish: в ответе нет id");
+  if (!r?.id) throw new Error("media_publish: no id in the response");
   return String(r.id);
 }
 
@@ -121,6 +121,6 @@ export async function refreshToken(ig: Ig): Promise<{ token: string; expiresIn: 
     .catch((e: Error) => {
       throw new Error(redact(e.message, [ig.cfg.token]));
     });
-  if (!r?.access_token || !r?.expires_in) throw new Error("refresh_access_token: в ответе нет access_token или expires_in");
+  if (!r?.access_token || !r?.expires_in) throw new Error("refresh_access_token: no access_token or expires_in in the response");
   return { token: String(r.access_token), expiresIn: Number(r.expires_in) };
 }

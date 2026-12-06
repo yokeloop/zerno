@@ -79,7 +79,7 @@ test("preflight: an existing media_id refuses; dry run creates nothing", async (
   const p = post(3);
   p.instagram = { media_id: "m0", permalink: null, container_id: null, children: [], published_at: null };
   const r = await preflight(p, [], deps(api));
-  assert.match(r.problems[0], /уже опубликован/);
+  assert.match(r.problems[0], /already published/);
   const ok = await preflight(post(3), [], deps(api));
   assert.equal(ok.ok, true);
   assert.ok(calls.every((c) => c.method === "GET"));
@@ -96,17 +96,17 @@ test("preflight: a PUBLISHED container from a lost run refuses", async () => {
 test("publish: a carousel is children → wait → CAROUSEL → wait → media_publish → permalink", async () => {
   const { api, calls } = fakeApi({ statuses: ["IN_PROGRESS", "FINISHED", "FINISHED"] });
   const p = post(2);
-  p.alt_text = { "02-f.jpg": "лодка на закате" };
+  p.alt_text = { "02-f.jpg": "boat at sunset" };
   const d = deps(api);
-  await publish(p, "подпись #x", d);
+  await publish(p, "caption #x", d);
   const posts = calls.filter((c) => c.method === "POST");
   assert.equal(posts.length, 4);
   assert.equal(posts[0].params.is_carousel_item, "true");
   assert.equal(posts[0].params.caption, undefined);
-  assert.equal(posts[1].params.alt_text, "лодка на закате");
+  assert.equal(posts[1].params.alt_text, "boat at sunset");
   assert.equal(posts[2].params.media_type, "CAROUSEL");
   assert.equal(posts[2].params.children, "c1,c2");
-  assert.equal(posts[2].params.caption, "подпись #x");
+  assert.equal(posts[2].params.caption, "caption #x");
   assert.equal(posts[3].params.creation_id, "c3");
   assert.equal(p.status, "published");
   assert.deepEqual(
@@ -120,10 +120,10 @@ test("publish: a carousel is children → wait → CAROUSEL → wait → media_p
 
 test("publish: a single frame is one container with the caption, no is_carousel_item", async () => {
   const { api, calls } = fakeApi();
-  await publish(post(1), "одна", deps(api));
+  await publish(post(1), "one", deps(api));
   const media = calls.filter((c) => c.path.endsWith("/media"));
   assert.equal(media.length, 1);
-  assert.equal(media[0].params.caption, "одна");
+  assert.equal(media[0].params.caption, "one");
   assert.equal(media[0].params.is_carousel_item, undefined);
 });
 

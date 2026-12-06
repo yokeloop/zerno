@@ -24,8 +24,8 @@ test("resolvePost: NNN, short number, NNN-slug and a path", () => {
   assert.equal(resolvePost(r, "2"), join(r, "002-road"));
   assert.equal(resolvePost(r, "010-late"), join(r, "010-late"));
   assert.equal(resolvePost(r, join(r, "001-a")), join(r, "001-a"));
-  assert.throws(() => resolvePost(r, "003"), /не найден/);
-  assert.throws(() => resolvePost(r, "road"), /не найден/);
+  assert.throws(() => resolvePost(r, "003"), /not found/);
+  assert.throws(() => resolvePost(r, "road"), /not found/);
 });
 
 test("folderFrames: NN-*.jpg in name order, preview.jpg skipped, others stray", () => {

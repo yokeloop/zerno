@@ -48,13 +48,13 @@ export function updateEnvText(text: string, updates: Env): string {
 }
 
 export function readEnvFile(path: string): Env {
-  if (!existsSync(path)) throw new Error(`нет файла ${path}`);
+  if (!existsSync(path)) throw new Error(`no file ${path}`);
   return parseEnv(readFileSync(path, "utf8"));
 }
 
 export function requireKeys(env: Env, keys: string[], file: string): void {
   const missing = keys.filter((k) => !env[k]);
-  if (missing.length) throw new Error(`в ${file} не заданы: ${missing.join(", ")}`);
+  if (missing.length) throw new Error(`not set in ${file}: ${missing.join(", ")}`);
 }
 
 // temp file in the same directory + rename, so a crash never leaves half a file

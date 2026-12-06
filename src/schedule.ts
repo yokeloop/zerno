@@ -6,7 +6,8 @@
 import type { Post } from "./post.ts";
 
 export const TZ = "Asia/Bangkok";
-// the hour of OnCalendar= in systemd/.config/systemd/user/photo-post-tick.timer;
+// the hour of OnCalendar= of the dotfiles timer photo-post-tick.timer on dirac,
+// which runs publishing today once a day at 16:20 Asia/Bangkok;
 // publish_at carries it only so a post.json reads as a full instant
 export const PUBLISH_TIME = "16:20";
 export const LOCK_MS = 30 * 60_000;
@@ -25,18 +26,18 @@ function offsetMs(at: number, tz: string): number {
 
 export function parseTime(time: string): [number, number] {
   const m = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(time);
-  if (!m) throw new Error(`время «${time}»: нужно HH:MM`);
+  if (!m) throw new Error(`time "${time}": need HH:MM`);
   return [Number(m[1]), Number(m[2])];
 }
 
 // "2026-10-22" + "16:20" in tz → "2026-10-22T09:20:00Z"
 export function zonedToUtc(date: string, time: string, tz = TZ): string {
   const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
-  if (!d) throw new Error(`дата «${date}»: нужно YYYY-MM-DD`);
+  if (!d) throw new Error(`date "${date}": need YYYY-MM-DD`);
   const [h, mi] = parseTime(time);
   const wall = Date.UTC(Number(d[1]), Number(d[2]) - 1, Number(d[3]), h, mi);
   const check = new Date(wall);
-  if (check.getUTCMonth() !== Number(d[2]) - 1 || check.getUTCDate() !== Number(d[3])) throw new Error(`дата «${date}» не существует`);
+  if (check.getUTCMonth() !== Number(d[2]) - 1 || check.getUTCDate() !== Number(d[3])) throw new Error(`date "${date}" does not exist`);
   let at = wall - offsetMs(wall, tz);
   at = wall - offsetMs(at, tz);
   return new Date(at).toISOString().replace(/\.\d{3}Z$/, "Z");
