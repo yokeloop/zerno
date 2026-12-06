@@ -11,9 +11,9 @@
 // Threads come later: post.json keeps a `threads` key at null for it.
 
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { checkCaption, checkPost, captionLength, hashtags, mb } from "./checks.ts";
 import { bucketPrefix, loadIg, loadS3, postsRoot } from "./config.ts";
@@ -40,6 +40,13 @@ import { PUBLISH_TIME, TZ, formatLocal, fresher, lockState, parseMarker, zonedTo
 import type { S3Client } from "./s3.ts";
 import { bucketClient, contentType, objectKey, publicUrl, s3Storage, verifyUrls, type Storage } from "./storage.ts";
 import { listBucketPosts, tick } from "./tick.ts";
+import { backup, findAlbum, inAlbum, missingFolders, rowsByPath, twin, withKeyword } from "./import/catalog.ts";
+import { destRoot, statePath } from "./import/config.ts";
+import { readTags } from "./import/exif.ts";
+import { importDay } from "./import/omaraw-import.ts";
+import { runRawSync } from "./import/rawsync.ts";
+import { runImport, type ImportState } from "./import/run.ts";
+import { catalogPath, openOmaraw } from "./omaraw.ts";
 import { daysLeft, refreshAndSave, refreshBeforeTick } from "./token.ts";
 
 export { daysLeft };
@@ -60,6 +67,7 @@ const HELP: Record<string, string> = {
   zerno pull                             post.json from the bucket to the folders where the bucket copy is newer
   zerno status [<post>]                  table of posts or one post
   zerno refresh-token [--check]          refresh the token (--check: how many days are left)
+  zerno import [<card>]                  copy the Fuji card into day folders and add the new frames to the OmaRAW catalog
 
 <post> — a folder path, NNN or NNN-slug. Details: zerno <command> --help
 Environment: PHOTO_POST_ROOT (post folders), PHOTO_POST_CONFIG (s3.env, ig.env), PHOTO_POST_PREFIX (posts),
@@ -130,6 +138,28 @@ Without an argument — a table: number, slug, status, frames, permalink. With a
 --check: how many days are left by IG_TOKEN_EXPIRES_AT in ig.env. Without the flag: exchanges
 the token (it must be at least 24 hours old), ig.env is rewritten whole through
 a temporary file (mode 600) with the new IG_TOKEN and IG_TOKEN_EXPIRES_AT.`,
+  import: `zerno import [<card>]
+
+Brings a Fuji card into the OmaRAW catalog, in this order:
+  1. stops when the catalog is missing, omaraw does not start or OmaRAW is open;
+  2. finds the day folders of the catalog moved inside the RAW root, by the names and sizes of their files;
+  3. copies the new RAF files of the card into <RAW root>/<YYYY-MM-DD>/ with raw-sync;
+  4. nothing moved and nothing new — one line, the catalog is not changed;
+  5. backs the catalog up into backups/ beside it and prints the path;
+  6. relinks the moved folders;
+  7. removes a fresh copy of a frame the catalog already holds in a moved folder;
+  8. adds the new frames to the catalog (with automatic tags); stops first, naming the files, when a day folder
+     already holds an image the catalog does not have and the run did not copy — OmaRAW imports a whole folder;
+  9. puts them into the album "Import <date> — Fuji card" and into <YYYY-MM-DD> under <YYYY-MM> under "По дням";
+ 10. adds the keyword import-<date>, and writes the start values of a known recipe on frames nobody edited;
+ 11. checks that the start values hold, and prints a summary: every other recipe is named, its frames are left as they are.
+A run that stops after the copy keeps its files in the state file, and the next run finishes them.
+
+<card> is the card's folder; without it raw-sync finds the card under /run/media/$USER.
+Environment: ZERNO_CATALOG (the catalog, ~/.local/share/omaraw/catalog.db), RAW_SYNC_DEST (the RAW root,
+~/Pictures/RAW), ZERNO_STATE (the folder of import-pending.json, $XDG_STATE_HOME/zerno or ~/.local/state/zerno).
+OmaRAW must be closed. Places, flags, ratings and labels are not set.
+Needs raw-sync, exiftool, sqlite3 and omaraw on PATH.`,
 };
 
 const log = (msg: string) => console.error(`  · ${msg}`);
@@ -523,6 +553,66 @@ async function cmdTick(dryRun: boolean): Promise<boolean> {
   return ok && r.ok;
 }
 
+// What a folder import of OmaRAW catalogues, subfolders included
+// (/usr/share/doc/omaraw/USER-GUIDE.md, Importing): RAW files and the usual image formats.
+const CATALOGUED = /\.(arw|raf|cr2|cr3|nef|nrw|orf|rw2|pef|srw|sr2|3fr|fff|iiq|rwl|x3f|gpr|dng|jpe?g|tiff?|png|webp|heic|heif|avif|jxl)$/i;
+
+function listDirs(root: string): string[] {
+  const out: string[] = [];
+  const walk = (dir: string) => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      if (!e.isDirectory()) continue;
+      const p = join(dir, e.name);
+      out.push(p);
+      walk(p);
+    }
+  };
+  if (existsSync(root)) walk(root);
+  return out;
+}
+
+async function cmdImport(card: string | undefined): Promise<boolean> {
+  const catalog = catalogPath();
+  return runImport({
+    catalog,
+    destRoot: destRoot(),
+    statePath: statePath(),
+    card,
+    now: () => new Date(),
+    out: (m) => console.log(m),
+    rawSync: runRawSync,
+    readTags,
+    omaraw: openOmaraw(catalog),
+    importDay,
+    rowsByPath,
+    twin,
+    missingFolders,
+    findAlbum,
+    inAlbum,
+    withKeyword,
+    backup,
+    exists: existsSync,
+    isDir: (p) => existsSync(p) && statSync(p).isDirectory(),
+    listDirs,
+    size: (p) => statSync(p).size,
+    listFiles: (dir) =>
+      readdirSync(dir, { withFileTypes: true, recursive: true })
+        .filter((e) => e.isFile() && !e.name.startsWith(".") && CATALOGUED.test(e.name))
+        .map((e) => join(e.parentPath, e.name)),
+    unlink: unlinkSync,
+    rmdir: (p) => {
+      if (readdirSync(p).length === 0) rmdirSync(p);
+    },
+    readState: (p) => JSON.parse(readFileSync(p, "utf8")) as ImportState,
+    writeState: (p, state) => {
+      mkdirSync(dirname(p), { recursive: true });
+      const tmp = `${p}.tmp-${process.pid}`;
+      writeFileSync(tmp, `${JSON.stringify(state, null, 2)}\n`);
+      renameSync(tmp, p);
+    },
+  });
+}
+
 async function main(): Promise<void> {
   const [cmd, ...rest] = process.argv.slice(2);
   const { values, positionals } = parseArgs({
@@ -587,6 +677,9 @@ async function main(): Promise<void> {
       break;
     case "refresh-token":
       ok = await cmdRefresh(values.check);
+      break;
+    case "import":
+      ok = await cmdImport(ref);
       break;
   }
   if (!ok) process.exit(1);

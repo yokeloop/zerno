@@ -1,0 +1,53 @@
+{
+  "ok": true,
+  "verb": "inspect",
+  "photo": {
+    "id": 1
+  },
+  "develop": {
+    "params": [
+      {
+        "op": "exposure",
+        "field": "exposure",
+        "label": "Exposure",
+        "value": 0.699999988079071,
+        "def": 0.699999988079071,
+        "min": -18,
+        "max": 18,
+        "enabled": true
+      },
+      {
+        "op": "sigmoid",
+        "field": "middle_grey_contrast",
+        "label": "Contrast",
+        "value": 1.7999999523162842,
+        "def": 1.5,
+        "min": 0.10000000149011612,
+        "max": 10,
+        "enabled": true
+      },
+      {
+        "op": "colorbalancergb",
+        "field": "chroma_global",
+        "label": "Chroma",
+        "value": -0.2199999988079071,
+        "def": 0,
+        "min": -1,
+        "max": 1,
+        "enabled": true
+      }
+    ],
+    "state": {
+      "toolState": {
+        "denoiseExposureParams": [
+          {
+            "enabled": true,
+            "field": "compensate_exposure_bias",
+            "op": "exposure",
+            "value": 0
+          }
+        ]
+      }
+    }
+  }
+}

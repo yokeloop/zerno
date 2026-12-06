@@ -60,8 +60,25 @@ What it reads:
 
 Publishing runs today from the dotfiles timer `photo-post-tick.timer` on dirac, daily at 16:20 Bangkok time, until the series "Spectrum" ends on 2026-12-11. Switching publishing over to zerno after that is the artist's decision and a separate task.
 
+### Card import
+
+`pnpm zerno import [<card>]` brings a Fuji card into the OmaRAW catalog. It relinks the day folders that were moved inside the RAW root, copies the new RAF files of the card into `<RAW root>/<YYYY-MM-DD>/` with `raw-sync`, adds them to the catalog, puts them into the album `Import <date> — Fuji card` and into the day albums `<YYYY-MM-DD>` under `<YYYY-MM>` under «По дням», and adds the keyword `import-<date>`. A second run on the same card prints one line and changes nothing.
+
+OmaRAW must be closed: the command stops with one line when a window is open. Before the first change it backs the catalog up into `backups/` beside it and prints the path.
+
+Frames nobody edited get the start values of a known recipe, the Develop values that make a frame open the way the camera rendered it:
+
+- Classic Chrome (Color Chrome Strong, Color Chrome FX Blue Weak, white balance Red +0, Blue +40, no D-Range Priority): `exposure.compensate_exposure_bias` 0, `sigmoid.middle_grey_contrast` 1.8, `colorbalancergb.chroma_global` −0.22;
+- Classic Negative with saturation +2 and D-Range Priority Strong: `exposure.compensate_exposure_bias` 0, `exposure.exposure` 3.0, `sigmoid.middle_grey_contrast` 1.3, `colorbalancergb.chroma_global` 0.25.
+
+A day folder that already holds a file the catalog does not have, one left out by hand, stops the run before anything is added, with a line naming the file: OmaRAW imports a whole folder.
+
+Another recipe is named in the output with its frames, and those frames are left with no edit. Places are not set: the agent sets them after the import. Flags, ratings and labels stay the artist's.
+
+The variables: `ZERNO_CATALOG` (the catalog, `~/.local/share/omaraw/catalog.db`), `RAW_SYNC_DEST` (the RAW root, `~/Pictures/RAW`), `ZERNO_STATE` (the folder of the state file of an unfinished run, `~/.local/state/zerno`). The calls of the OmaRAW command line zerno relies on are in `docs/omaraw-calls.md`.
+
 ## Status
 
-The project has just been set up. The series "Spectrum" is still published the old way, and nothing is published from here until it ends. The publishing code is here, read-only (see The tool); the processing rules move here as a separate task.
+The project has just been set up. The series "Spectrum" is still published the old way, and nothing is published from here until it ends. The publishing code is here, read-only (see The tool); the processing rules move here as a separate task. The card import is here: `pnpm zerno import`.
 
 Tasks live in yokeloop's YouTrack, project ZRN.
