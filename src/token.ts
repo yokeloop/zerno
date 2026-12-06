@@ -26,3 +26,19 @@ export async function refreshAndSave(ig: Ig, at = new Date()): Promise<string> {
   ig.cfg.tokenExpiresAt = expiresAt;
   return expiresAt;
 }
+
+export async function refreshBeforeTick(ig: Ig, dryRun: boolean, out: (m: string) => void, refresh: (ig: Ig) => Promise<string> = refreshAndSave): Promise<boolean> {
+  if (!needsRefresh(ig.cfg)) return true;
+  const why = ig.cfg.tokenExpiresAt ? `days left: ${daysLeft(ig.cfg.tokenExpiresAt)}` : "expiry unknown";
+  if (dryRun) {
+    out(`  token: due for refresh (${why}); --dry-run does not refresh`);
+    return true;
+  }
+  try {
+    out(`  token refreshed until ${await refresh(ig)} (was: ${why})`);
+    return true;
+  } catch (e) {
+    out(`  token not refreshed: ${(e as Error).message}`);
+    return false;
+  }
+}

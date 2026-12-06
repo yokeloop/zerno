@@ -40,7 +40,7 @@ import { PUBLISH_TIME, TZ, formatLocal, fresher, lockState, parseMarker, zonedTo
 import type { S3Client } from "./s3.ts";
 import { bucketClient, contentType, objectKey, publicUrl, s3Storage, verifyUrls, type Storage } from "./storage.ts";
 import { listBucketPosts, tick } from "./tick.ts";
-import { daysLeft, needsRefresh, refreshAndSave } from "./token.ts";
+import { daysLeft, refreshAndSave, refreshBeforeTick } from "./token.ts";
 
 export { daysLeft };
 
@@ -506,18 +506,7 @@ async function cmdTick(dryRun: boolean): Promise<boolean> {
   const s3 = loadS3();
   const client = bucketClient(s3);
   const ig = makeIg();
-  let ok = true;
-  if (needsRefresh(ig.cfg)) {
-    const why = ig.cfg.tokenExpiresAt ? `days left: ${daysLeft(ig.cfg.tokenExpiresAt)}` : "expiry unknown";
-    if (dryRun) console.log(`  token: due for refresh (${why}); --dry-run does not refresh`);
-    else
-      try {
-        console.log(`  token refreshed until ${await refreshAndSave(ig)} (was: ${why})`);
-      } catch (e) {
-        ok = false;
-        console.log(`  token not refreshed: ${(e as Error).message}`);
-      }
-  }
+  const ok = await refreshBeforeTick(ig, dryRun, (m) => console.log(m));
   const r = await tick({
     client,
     prefix: bucketPrefix(),
