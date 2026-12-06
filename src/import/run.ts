@@ -40,7 +40,7 @@ export interface ImportDeps {
   /** Every directory under `root`, at any depth, as absolute paths. */
   listDirs: (root: string) => string[];
   size: (path: string) => number;
-  /** The files of one directory that OmaRAW would import: no sidecars, no hidden or partial files. */
+  /** The files a folder import of OmaRAW would catalogue: images of the directory and of its subfolders. */
   listFiles: (dir: string) => string[];
   unlink: (path: string) => void;
   /** Removes the directory when it is empty. */

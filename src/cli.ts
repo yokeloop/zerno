@@ -148,7 +148,8 @@ Brings a Fuji card into the OmaRAW catalog, in this order:
   5. backs the catalog up into backups/ beside it and prints the path;
   6. relinks the moved folders;
   7. removes a fresh copy of a frame the catalog already holds in a moved folder;
-  8. adds the new frames to the catalog (with automatic tags);
+  8. adds the new frames to the catalog (with automatic tags); stops first, naming the files, when a day folder
+     already holds an image the catalog does not have and the run did not copy — OmaRAW imports a whole folder;
   9. puts them into the album "Import <date> — Fuji card" and into <YYYY-MM-DD> under <YYYY-MM> under "По дням";
  10. adds the keyword import-<date>, and writes the start values of a known recipe on frames nobody edited;
  11. checks that the start values hold, and prints a summary: every other recipe is named, its frames are left as they are.
@@ -552,6 +553,10 @@ async function cmdTick(dryRun: boolean): Promise<boolean> {
   return ok && r.ok;
 }
 
+// What a folder import of OmaRAW catalogues, subfolders included
+// (/usr/share/doc/omaraw/USER-GUIDE.md, Importing): RAW files and the usual image formats.
+const CATALOGUED = /\.(arw|raf|cr2|cr3|nef|nrw|orf|rw2|pef|srw|sr2|3fr|fff|iiq|rwl|x3f|gpr|dng|jpe?g|tiff?|png|webp|heic|heif|avif|jxl)$/i;
+
 function listDirs(root: string): string[] {
   const out: string[] = [];
   const walk = (dir: string) => {
@@ -591,9 +596,9 @@ async function cmdImport(card: string | undefined): Promise<boolean> {
     listDirs,
     size: (p) => statSync(p).size,
     listFiles: (dir) =>
-      readdirSync(dir, { withFileTypes: true })
-        .filter((e) => e.isFile() && !e.name.startsWith(".") && !/\.xmp$/i.test(e.name) && !/\.part\.\d+$/.test(e.name))
-        .map((e) => join(dir, e.name)),
+      readdirSync(dir, { withFileTypes: true, recursive: true })
+        .filter((e) => e.isFile() && !e.name.startsWith(".") && CATALOGUED.test(e.name))
+        .map((e) => join(e.parentPath, e.name)),
     unlink: unlinkSync,
     rmdir: (p) => {
       if (readdirSync(p).length === 0) rmdirSync(p);

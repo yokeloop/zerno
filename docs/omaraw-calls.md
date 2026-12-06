@@ -68,7 +68,9 @@ and never a second row. `imported` counts every file of the folder, not the new 
 so zerno judges an import by its own count in `assets`, never by `ok` or `imported`.
 `import` takes a folder only, so `importDay` passes the day folder. A file of that folder
 the catalog does not hold would be added with the new frames, so `zerno import` stops
-before the import and names such a file when the run did not copy it.
+before the import and names such a file when the run did not copy it. A folder import
+walks subfolders and catalogues RAW files and JPEG, TIFF, PNG, WebP, HEIF, AVIF and
+JPEG XL (`/usr/share/doc/omaraw/USER-GUIDE.md`, Importing); zerno checks the same set.
 
 ## 4. apply — album, keyword, no edit
 
