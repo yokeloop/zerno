@@ -40,6 +40,8 @@ export interface ImportDeps {
   /** Every directory under `root`, at any depth, as absolute paths. */
   listDirs: (root: string) => string[];
   size: (path: string) => number;
+  /** The files of one directory that OmaRAW would import: no sidecars, no hidden or partial files. */
+  listFiles: (dir: string) => string[];
   unlink: (path: string) => void;
   /** Removes the directory when it is empty. */
   rmdir: (path: string) => void;
@@ -60,9 +62,6 @@ function human(bytes: number): string {
   }
   return `${i ? v.toFixed(1) : v}${units[i]}`;
 }
-
-/** The arguments of catalog.relinkFolder: the id of the folders row and the new path (docs/omaraw-calls.md, section 1). */
-export const relinkArgs = (folderId: number, newPath: string): unknown[] => [folderId, newPath];
 
 export async function runImport(deps: ImportDeps): Promise<boolean> {
   let changed = false;
@@ -129,7 +128,8 @@ function run(deps: ImportDeps, markChanged: () => void): boolean {
   // 6. Relink the moved folders.
   for (const { folder, to } of moves) {
     const oldRows = deps.rowsByPath(catalog, folder.files.map((f) => join(folder.path, f.filename)));
-    deps.omaraw.apply({ photo: oldRows[0]?.id, ops: [{ op: "catalog.relinkFolder", args: relinkArgs(folder.id, to) }] });
+    // catalog.relinkFolder takes the id of the folders row and the new path (docs/omaraw-calls.md, section 1).
+    deps.omaraw.apply({ photo: oldRows[0]?.id, ops: [{ op: "catalog.relinkFolder", args: [folder.id, to] }] });
     const now = deps.rowsByPath(catalog, folder.files.map((f) => join(to, f.filename)));
     if (now.length !== folder.files.length) throw new Error(`relink of ${folder.path} left ${folder.files.length - now.length} frames without a file`);
     out(`  relinked: ${folder.path} -> ${to} (${folder.files.length} frames)`);
@@ -162,11 +162,26 @@ function run(deps: ImportDeps, markChanged: () => void): boolean {
   // 8. Add the frames without a row, one day folder at a time.
   const byDir = new Map<string, string[]>();
   for (const f of files) byDir.set(dirname(f), [...(byDir.get(dirname(f)) ?? []), f]);
-  const added: number[] = [];
+  // omaraw imports a whole folder: a file of the day folder that the catalog
+  // does not hold and this run does not add would enter the catalog with them.
+  // Such a file was left out by hand, so the run stops before any import.
+  const toImport = new Map<string, string[]>();
   for (const [dir, paths] of byDir) {
     const have = new Set(deps.rowsByPath(catalog, paths).map((r) => r.path));
     const without = paths.filter((p) => !have.has(p));
     if (!without.length) continue;
+    const ours = new Set(paths);
+    const others = deps.listFiles(dir).filter((f) => !ours.has(f));
+    const held = new Set(deps.rowsByPath(catalog, others).map((r) => r.path));
+    const strays = others.filter((f) => !held.has(f)).map((f) => basename(f));
+    if (strays.length)
+      throw new Error(
+        `${dir} holds ${strays.length} files the catalog does not hold and this run did not copy: ${strays.join(", ")}; omaraw imports a whole folder, so move them out of it and run the command again`,
+      );
+    toImport.set(dir, without);
+  }
+  const added: number[] = [];
+  for (const [dir, without] of toImport) {
     deps.importDay(deps.omaraw, dir, without);
     const rows = deps.rowsByPath(catalog, without);
     if (rows.length !== without.length) {

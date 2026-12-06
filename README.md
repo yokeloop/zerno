@@ -71,6 +71,8 @@ Frames nobody edited get the start values of a known recipe, the Develop values 
 - Classic Chrome (Color Chrome Strong, Color Chrome FX Blue Weak, white balance Red +0, Blue +40, no D-Range Priority): `exposure.compensate_exposure_bias` 0, `sigmoid.middle_grey_contrast` 1.8, `colorbalancergb.chroma_global` −0.22;
 - Classic Negative with saturation +2 and D-Range Priority Strong: `exposure.compensate_exposure_bias` 0, `exposure.exposure` 3.0, `sigmoid.middle_grey_contrast` 1.3, `colorbalancergb.chroma_global` 0.25.
 
+A day folder that already holds a file the catalog does not have, one left out by hand, stops the run before anything is added, with a line naming the file: OmaRAW imports a whole folder.
+
 Another recipe is named in the output with its frames, and those frames are left with no edit. Places are not set: the agent sets them after the import. Flags, ratings and labels stay the artist's.
 
 The variables: `ZERNO_CATALOG` (the catalog, `~/.local/share/omaraw/catalog.db`), `RAW_SYNC_DEST` (the RAW root, `~/Pictures/RAW`), `ZERNO_STATE` (the folder of the state file of an unfinished run, `~/.local/state/zerno`). The calls of the OmaRAW command line zerno relies on are in `docs/omaraw-calls.md`.

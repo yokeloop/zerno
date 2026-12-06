@@ -67,7 +67,8 @@ What zerno relies on: a repeat import of a folder adds only the files without a 
 and never a second row. `imported` counts every file of the folder, not the new ones,
 so zerno judges an import by its own count in `assets`, never by `ok` or `imported`.
 `import` takes a folder only, so `importDay` passes the day folder. A file of that folder
-the catalog does not hold is added with the new frames.
+the catalog does not hold would be added with the new frames, so `zerno import` stops
+before the import and names such a file when the run did not copy it.
 
 ## 4. apply — album, keyword, no edit
 

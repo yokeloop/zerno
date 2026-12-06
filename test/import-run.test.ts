@@ -228,6 +228,7 @@ class World {
       isDir: (p) => w.dirs.has(p),
       listDirs: () => [...w.dirs].filter((d) => d !== ROOT),
       size: (p) => w.files.get(p)!,
+      listFiles: (dir) => [...w.files.keys()].filter((f) => dirname(f) === dir),
       unlink: (p) => {
         w.calls.push(`unlink ${p}`);
         if (p === STATE) w.state = null;
@@ -395,6 +396,22 @@ test("import: a frame of a moved folder copied again from the card is removed", 
     w.out.includes(`  already in the catalog: DSCF0010.RAF at ${ROOT}/trip/2026-12-04/DSCF0010.RAF; the fresh copy removed`),
     w.out.join("\n"),
   );
+});
+
+test("import: a day folder with a file left out by hand stops the run before any import", async () => {
+  const w = new World();
+  // In the day folder already, not in the catalog, not copied by this run.
+  w.addFile(`${ROOT}/2026-12-03/DSCF0099.RAF`, 99);
+  w.onCard("DSCF0001.RAF", "2026-12-03", 10, CHROME);
+  await assert.rejects(
+    runImport(w.deps()),
+    (e: Error) =>
+      e.message ===
+      `${ROOT}/2026-12-03 holds 1 files the catalog does not hold and this run did not copy: DSCF0099.RAF; omaraw imports a whole folder, so move them out of it and run the command again`,
+  );
+  assert.ok(!w.calls.some((c) => c.startsWith("importDay")));
+  assert.equal(w.assets.length, 0);
+  assert.deepEqual(w.state?.files, [`${ROOT}/2026-12-03/DSCF0001.RAF`]);
 });
 
 test("import: an open OmaRAW stops the run before anything is written", async () => {

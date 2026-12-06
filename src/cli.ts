@@ -590,6 +590,10 @@ async function cmdImport(card: string | undefined): Promise<boolean> {
     isDir: (p) => existsSync(p) && statSync(p).isDirectory(),
     listDirs,
     size: (p) => statSync(p).size,
+    listFiles: (dir) =>
+      readdirSync(dir, { withFileTypes: true })
+        .filter((e) => e.isFile() && !e.name.startsWith(".") && !/\.xmp$/i.test(e.name) && !/\.part\.\d+$/.test(e.name))
+        .map((e) => join(dir, e.name)),
     unlink: unlinkSync,
     rmdir: (p) => {
       if (readdirSync(p).length === 0) rmdirSync(p);
