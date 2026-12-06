@@ -2,40 +2,13 @@
 // photographer's own fields left alone, the refusals before any write, the sheets.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import { build } from "../src/series/build.ts";
 import { fitQuality } from "../src/series/export.ts";
-import { prepare } from "../src/series/prepare.ts";
-import { latestRun, readRun } from "../src/series/run.ts";
-import { fakeCatalog, fakeDeps, rows25, type FakeCatalog } from "./series-helpers.ts";
+import { readRun } from "../src/series/run.ts";
+import { fakeCatalog, preparedRun, rows25, type FakeCatalog } from "./series-helpers.ts";
 
 const fixture = (name: string) => JSON.parse(readFileSync(new URL(`fixtures/${name}`, import.meta.url), "utf8"));
-
-/** A prepared run of the given frames with filled decisions; returns its folder. */
-export function preparedRun(rows: ReturnType<typeof rows25>, inspects: Record<number, any>, edit?: (d: any) => void) {
-  const root = mkdtempSync(join(tmpdir(), "zerno-"));
-  const cat = fakeCatalog(rows, inspects);
-  const deps = fakeDeps(root, cat);
-  prepare(deps, {});
-  const dir = latestRun(root)!;
-  const path = join(dir, "decisions.json");
-  const d = JSON.parse(readFileSync(path, "utf8"));
-  d.series = "Check";
-  d.slug = "check";
-  for (const [id, e] of Object.entries<any>(d.frames)) {
-    e.caption = `Frame ${id} by the sea`;
-    if (e.rotation !== null) e.rotation = 1.5;
-    if (e.crop) e.crop = { x: 0.5, y: 0.4, size: 0.9 };
-  }
-  edit?.(d);
-  writeFileSync(path, JSON.stringify(d));
-  cat.calls.length = 0;
-  deps.lines.length = 0;
-  deps.execs.length = 0;
-  return { root, dir, cat, deps };
-}
 
 const plain = () => fixture("series-inspect-plain.json");
 const opsOf = (cat: FakeCatalog, id: number) => cat.calls.filter((c) => c.id === id).flatMap((c) => c.ops);

@@ -1,9 +1,12 @@
 // A Catalog and SeriesDeps for the tests of zerno series: no OmaRAW, no magick.
-import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import type { Op } from "../src/omaraw.ts";
 import type { Catalog, CatalogRow } from "../src/series/catalog.ts";
 import type { SeriesDeps } from "../src/series/deps.ts";
+import { prepare } from "../src/series/prepare.ts";
+import { latestRun } from "../src/series/run.ts";
 
 export type FakeCatalog = Catalog & { calls: { id: number; ops: Op[] }[]; lists: string[][]; states: Map<number, any> };
 
@@ -112,4 +115,28 @@ export function rows25() {
     path: `/photos/raw/DSCF${String(i + 1).padStart(4, "0")}.RAF`,
     capturedIso: `2026-12-05T10:${String(59 - i).padStart(2, "0")}:00`,
   }));
+}
+
+/** A prepared run of the given frames with filled decisions; returns its folder. */
+export function preparedRun(rows: ReturnType<typeof rows25>, inspects: Record<number, any>, edit?: (d: any) => void) {
+  const root = mkdtempSync(join(tmpdir(), "zerno-"));
+  const cat = fakeCatalog(rows, inspects);
+  const deps = fakeDeps(root, cat);
+  prepare(deps, {});
+  const dir = latestRun(root)!;
+  const path = join(dir, "decisions.json");
+  const d = JSON.parse(readFileSync(path, "utf8"));
+  d.series = "Check";
+  d.slug = "check";
+  for (const [id, e] of Object.entries<any>(d.frames)) {
+    e.caption = `Frame ${id} by the sea`;
+    if (e.rotation !== null) e.rotation = 1.5;
+    if (e.crop) e.crop = { x: 0.5, y: 0.4, size: 0.9 };
+  }
+  edit?.(d);
+  writeFileSync(path, JSON.stringify(d));
+  cat.calls.length = 0;
+  deps.lines.length = 0;
+  deps.execs.length = 0;
+  return { root, dir, cat, deps };
 }
