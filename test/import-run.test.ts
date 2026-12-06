@@ -438,3 +438,21 @@ test("import: a run that failed after the copy is finished by the next one", asy
   assert.ok(!w.applies.some((a) => a.photo === first.id), "the first frame has no op due");
   assert.equal(w.state, null);
 });
+
+test("zerno import stops on a missing catalog", () => {
+  const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
+  const dir = mkdtempSync(join(tmpdir(), "zerno-import-"));
+  const missing = join(dir, "no-catalog.db");
+  const run = (args: string[]) =>
+    spawnSync(process.execPath, ["--experimental-strip-types", "--no-warnings", cli, ...args], {
+      env: { ...process.env, ZERNO_CATALOG: missing, RAW_SYNC_DEST: join(dir, "raw"), ZERNO_STATE: join(dir, "state") },
+      encoding: "utf8",
+    });
+  const r = run(["import"]);
+  assert.equal(r.status, 1);
+  assert.equal(r.stdout, "");
+  assert.equal(r.stderr, `zerno: catalog not found: ${missing}\n`);
+  const help = run(["import", "--help"]);
+  assert.equal(help.status, 0);
+  assert.ok(help.stdout.startsWith("zerno import [<card>]"), help.stdout);
+});
