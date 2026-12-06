@@ -109,3 +109,13 @@ test('stopLine: the two lines, with and without "nothing was changed"', () => {
   assert.equal(stopLine(down, true), "omaraw does not start (spawnSync omaraw ENOENT); reinstall the omaraw package and run the command again");
   assert.equal(stopLine(new Error("other"), false), null);
 });
+
+test("readParam reads the four controls", () => {
+  const answer = JSON.parse(fixture("omaraw-inspect.json"));
+  const near = (got: number | undefined, want: number) => assert.ok(got !== undefined && Math.abs(got - want) < 1e-6, `${got} vs ${want}`);
+  near(readParam(answer, "exposure", "compensate_exposure_bias"), 0);
+  near(readParam(answer, "exposure", "exposure"), 0.7);
+  near(readParam(answer, "sigmoid", "middle_grey_contrast"), 1.8);
+  near(readParam(answer, "colorbalancergb", "chroma_global"), -0.22);
+  assert.equal(readParam(answer, "exposure", "black"), undefined);
+});

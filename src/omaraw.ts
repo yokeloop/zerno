@@ -95,11 +95,17 @@ export function openOmaraw(catalog: string = catalogPath(), spawn: Spawn = realS
   };
 }
 
-/** The value of one control in an `inspect --photo <id> --full` answer (docs/omaraw-calls.md). */
+/**
+ * The value of one control in an `inspect --photo <id> --full` answer: in
+ * `develop.params`, and for `exposure.compensate_exposure_bias`, which that list
+ * leaves out, in `develop.state.toolState.denoiseExposureParams`
+ * (docs/omaraw-calls.md, section 2).
+ */
 export function readParam(answer: Answer, op: string, field: string): number | undefined {
-  const develop = answer.develop as { params?: unknown } | undefined;
-  const params = Array.isArray(develop?.params) ? (develop.params as Record<string, unknown>[]) : [];
-  const p = params.find((x) => x.op === op && x.field === field);
+  const develop = answer.develop as { params?: unknown; state?: { toolState?: { denoiseExposureParams?: unknown } } } | undefined;
+  const list = (v: unknown) => (Array.isArray(v) ? (v as Record<string, unknown>[]) : []);
+  const all = [...list(develop?.params), ...list(develop?.state?.toolState?.denoiseExposureParams)];
+  const p = all.find((x) => x.op === op && x.field === field);
   return typeof p?.value === "number" ? p.value : undefined;
 }
 

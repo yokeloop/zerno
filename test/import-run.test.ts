@@ -161,8 +161,8 @@ class World {
           a!.params.set(`${args[0]}.${args[1]}`, args[2] as number);
           break;
         case "catalog.relinkFolder": {
-          const [from, to] = args as string[];
-          const f = this.folders.find((x) => x.path === from)!;
+          const [id, to] = args as [number, string];
+          const f = this.folders.find((x) => x.id === id)!;
           f.path = to;
           for (const x of this.assets) if (x.folder_id === f.id) x.path = join(to, x.filename);
           break;
@@ -373,7 +373,7 @@ test("import: a moved day folder is relinked", async () => {
   await runImport(w.deps());
   const relinks = w.applies.filter((x) => x.ops.some((o) => o.op === "catalog.relinkFolder"));
   assert.equal(relinks.length, 1);
-  assert.deepEqual(relinks[0].ops[0].args, [`${ROOT}/2026-12-04`, `${ROOT}/trip/2026-12-04`]);
+  assert.deepEqual(relinks[0].ops[0].args, [w.folders.find((f) => f.path === `${ROOT}/trip/2026-12-04`)!.id, `${ROOT}/trip/2026-12-04`]);
   assert.ok(w.calls.findIndex((c) => c.startsWith("backup")) < w.calls.findIndex((c) => c.startsWith("apply")));
   assert.ok(w.out.includes(`  relinked: ${ROOT}/2026-12-04 -> ${ROOT}/trip/2026-12-04 (2 frames)`), w.out.join("\n"));
   assert.equal(a.path, `${ROOT}/trip/2026-12-04/DSCF0010.RAF`);

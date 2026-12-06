@@ -61,8 +61,8 @@ function human(bytes: number): string {
   return `${i ? v.toFixed(1) : v}${units[i]}`;
 }
 
-/** The arguments of catalog.relinkFolder (docs/omaraw-calls.md). */
-export const relinkArgs = (oldPath: string, newPath: string): unknown[] => [oldPath, newPath];
+/** The arguments of catalog.relinkFolder: the id of the folders row and the new path (docs/omaraw-calls.md, section 1). */
+export const relinkArgs = (folderId: number, newPath: string): unknown[] => [folderId, newPath];
 
 export async function runImport(deps: ImportDeps): Promise<boolean> {
   let changed = false;
@@ -129,7 +129,7 @@ function run(deps: ImportDeps, markChanged: () => void): boolean {
   // 6. Relink the moved folders.
   for (const { folder, to } of moves) {
     const oldRows = deps.rowsByPath(catalog, folder.files.map((f) => join(folder.path, f.filename)));
-    deps.omaraw.apply({ photo: oldRows[0]?.id, ops: [{ op: "catalog.relinkFolder", args: relinkArgs(folder.path, to) }] });
+    deps.omaraw.apply({ photo: oldRows[0]?.id, ops: [{ op: "catalog.relinkFolder", args: relinkArgs(folder.id, to) }] });
     const now = deps.rowsByPath(catalog, folder.files.map((f) => join(to, f.filename)));
     if (now.length !== folder.files.length) throw new Error(`relink of ${folder.path} left ${folder.files.length - now.length} frames without a file`);
     out(`  relinked: ${folder.path} -> ${to} (${folder.files.length} frames)`);
