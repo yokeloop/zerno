@@ -29,7 +29,7 @@ export interface Recipe {
   values: Value[];
 }
 
-const MODEL = "X100VI";
+export const MODEL = "X100VI";
 
 export const RECIPES: Recipe[] = [
   {
