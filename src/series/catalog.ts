@@ -12,6 +12,8 @@ export interface CatalogRow {
 }
 
 export interface Catalog {
+  /** the catalog file */
+  path: string;
   list(filter: string[]): CatalogRow[];
   /** inspect --photo <id> --full */
   inspect(id: number): any;
@@ -21,6 +23,7 @@ export interface Catalog {
 export function openCatalog(o: Omaraw): Catalog {
   if (!existsSync(o.catalog)) throw new Error(`catalog not found: ${o.catalog}`);
   return {
+    path: o.catalog,
     list: (filter) => {
       const photos = o.run(["list", ...filter]).photos;
       return (Array.isArray(photos) ? photos : []).map((p: any) => ({

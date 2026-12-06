@@ -28,6 +28,7 @@ export function fakeCatalog(rows: CatalogRow[], inspects: Record<number, any>): 
     calls: [],
     lists: [],
     states,
+    path: "/photos/catalog.db",
     list: (filter) => {
       cat.lists.push(filter);
       return copy(rows);
@@ -101,4 +102,14 @@ export function fakeDeps(root: string, catalog: Catalog): FakeDeps {
     out: (line) => deps.lines.push(line),
   };
   return deps;
+}
+
+/** 25 frames, ids 1…25, captured in the reverse order of their ids. */
+export function rows25() {
+  return Array.from({ length: 25 }, (_, i) => ({
+    id: i + 1,
+    filename: `DSCF${String(i + 1).padStart(4, "0")}.RAF`,
+    path: `/photos/raw/DSCF${String(i + 1).padStart(4, "0")}.RAF`,
+    capturedIso: `2026-12-05T10:${String(59 - i).padStart(2, "0")}:00`,
+  }));
 }
