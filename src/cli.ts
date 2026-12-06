@@ -35,6 +35,7 @@ import {
   type Post,
 } from "./post.ts";
 import { preflight, publish } from "./publish.ts";
+import { refusal } from "./readonly.ts";
 import { PUBLISH_TIME, TZ, formatLocal, fresher, lockState, parseMarker, zonedToUtc } from "./schedule.ts";
 import type { S3Client } from "./s3.ts";
 import { bucketClient, contentType, objectKey, publicUrl, s3Storage, verifyUrls, type Storage } from "./storage.ts";
@@ -62,7 +63,8 @@ const HELP: Record<string, string> = {
 
 <post> — a folder path, NNN or NNN-slug. Details: zerno <command> --help
 Environment: PHOTO_POST_ROOT (post folders), PHOTO_POST_CONFIG (s3.env, ig.env), PHOTO_POST_PREFIX (posts),
-PHOTO_POST_HOST (machine name in history), PHOTO_POST_MAX_WIDTH (only for a size trial: lift the width limit 1440)`,
+PHOTO_POST_HOST (machine name in history), PHOTO_POST_MAX_WIDTH (only for a size trial: lift the width limit 1440)
+Read-only: new, upload, preview, approve, schedule, unschedule, pull, publish and tick without --dry-run, refresh-token without --check refuse; publishing runs from the dotfiles timer photo-post-tick.timer on dirac.`,
   new: `zerno new <slug> [--series <name>]
 
 The number is the largest NNN in the posts folder + 1. If the folder NNN-<slug> already exists
@@ -553,6 +555,8 @@ async function main(): Promise<void> {
     console.log(HELP[cmd]);
     return;
   }
+  const refused = refusal(cmd, { dryRun: values["dry-run"], check: values.check });
+  if (refused) fail(refused);
   const ref = positionals[0];
   let ok = true;
   switch (cmd) {
