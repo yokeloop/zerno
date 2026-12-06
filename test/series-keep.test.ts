@@ -126,3 +126,25 @@ test("undo: a kept run refuses", async () => {
   assert.deepEqual(r.cat.calls, []);
   assert.ok(existsSync(join(r.root, "001-check-01")));
 });
+
+test("undo then a build that stops: undo returns the frame, build refuses", () => {
+  const r = builtRun(2);
+  assert.equal(undo(r.deps, r.dir), true);
+  const realApply = r.cat.apply;
+  r.cat.apply = (id, ops) => {
+    const a = realApply(id, ops);
+    if (id === 1 && ops.some((o) => o.op === "engine.setCrop")) r.cat.states.get(1).develop.crop.enabled = false;
+    return a;
+  };
+  assert.throws(() => build(r.deps, r.dir), /DSCF0001\.RAF: crop was not taken by OmaRAW/);
+  const run = readRun(r.dir);
+  assert.equal(run.state, "prepared");
+  assert.throws(() => build(r.deps, r.dir), /a build stopped on this run: zerno series undo first/);
+  r.cat.apply = realApply;
+  r.cat.calls.length = 0;
+  undo(r.deps, r.dir);
+  // frames go in capture order: id 2 first, so id 2 was written before id 1 stopped
+  const first = run.frames.find((f) => f.id === 2)!;
+  assert.ok(r.cat.calls.some((c) => c.id === 2 && c.ops[0].op === "engine.jumpHistory" && (c.ops[0].args as number[])[0] === first.historyBefore));
+  assert.equal(r.cat.states.get(2).develop.historyEnd, first.historyBefore);
+});

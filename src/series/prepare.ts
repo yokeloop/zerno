@@ -3,10 +3,10 @@
 // the catalog is the preview's export.
 
 import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import type { SeriesDeps } from "./deps.ts";
 import { ownEdits, type Field, type Own } from "./edit.ts";
-import { newRunDir, writeRun, type Run, type RunFrame } from "./run.ts";
+import { latestRun, newRunDir, readRun, writeRun, type Run, type RunFrame } from "./run.ts";
 import { PREVIEW } from "./settings.ts";
 import { chunkFrames, frameName, orderFrames } from "./split.ts";
 
@@ -34,6 +34,12 @@ export function prepare(deps: SeriesDeps, opts: { rating?: number }): boolean {
   if (rows.length === 0) {
     deps.out(opts.rating === undefined ? "no frame picked: nothing to do" : `no frame with ${opts.rating} stars or more: nothing to do`);
     return true;
+  }
+  const last = latestRun(deps.root);
+  if (last) {
+    const prev = readRun(last);
+    if (prev.state === "built" || (prev.state === "prepared" && prev.frames.some((f) => f.snapshot !== null)))
+      throw new Error(`the run ${basename(last)} is built: zerno series keep or zerno series undo first`);
   }
   const posts = chunkFrames(orderFrames(rows));
   const dir = newRunDir(deps.root, deps.now());

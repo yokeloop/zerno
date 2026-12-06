@@ -88,6 +88,11 @@ export function build(deps: SeriesDeps, dir: string): boolean {
   const now = new Set(deps.catalog.list(run.filter).map((r) => r.id));
   const was = new Set(run.frames.map((f) => f.id));
   if (now.size !== was.size || [...was].some((id) => !now.has(id))) throw new Error("the picks changed since prepare: run zerno series prepare again");
+  // A rebuild after undo starts clean: a build that stops leaves the run prepared with
+  // its snapshots, which refuseBuild and undo both see.
+  run.state = "prepared";
+  for (const f of run.frames) Object.assign(f, { written: [], snapshot: null, historyBefore: null, historyAfter: null });
+  writeRun(dir, run);
   mkdirSync(join(dir, "master"), { recursive: true });
   let ok = true;
   for (const f of run.frames) {

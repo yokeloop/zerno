@@ -4,9 +4,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { prepare } from "../src/series/prepare.ts";
-import { latestRun, readRun } from "../src/series/run.ts";
+import { latestRun, readRun, writeRun } from "../src/series/run.ts";
 import { fakeCatalog, fakeDeps, rows25 } from "./series-helpers.ts";
 
 const fixture = (name: string) => JSON.parse(readFileSync(new URL(`fixtures/${name}`, import.meta.url), "utf8"));
@@ -65,5 +65,15 @@ test("prepare: a frame with a crop gets null in decisions.json", () => {
   assert.deepEqual(decisions.frames["2"], { rotation: 0, crop: { x: 0.5, y: 0.5, size: 1 }, caption: "" });
   const line = deps.lines.find((l) => l.includes("DSCF0001.RAF"))!;
   assert.ok(line.endsWith("kept: crop, horizon, grain, sharpen"), line);
+  assert.equal(readdirSync(join(root, "_series")).length, 1);
+});
+
+test("prepare: a built run that is neither kept nor undone refuses a new run", () => {
+  const root = mkdtempSync(join(tmpdir(), "zerno-"));
+  const deps = fakeDeps(root, fakeCatalog(rows25().slice(0, 1), plainAll(1)));
+  prepare(deps, {});
+  const dir = latestRun(root)!;
+  writeRun(dir, { ...readRun(dir), state: "built" });
+  assert.throws(() => prepare(deps, {}), new RegExp(`the run ${basename(dir)} is built: zerno series keep or zerno series undo first`));
   assert.equal(readdirSync(join(root, "_series")).length, 1);
 });
