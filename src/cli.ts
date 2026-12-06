@@ -1,0 +1,598 @@
+// zerno: prepare and publish photo posts to Instagram. A post is a folder
+// <NNN>-<slug>/ under PHOTO_POST_ROOT (~/Pictures/export/instagram) with
+// NN-<name>.jpg frames, caption.txt and post.json; its mirror in the bucket is
+// photo/posts/<NNN>-<slug>/, read by Instagram through the public base.
+//
+// Secrets: ~/.config/photo-post/s3.env and ig.env (PHOTO_POST_CONFIG to
+// override), never printed. The queue: schedule puts an approved post in the
+// bucket as queued with publish_at, and `tick` publishes it from the bucket
+// alone; pull brings its post.json back. Publishing today runs from the dotfiles
+// timer photo-post-tick.timer on dirac, once a day at 16:20 Asia/Bangkok.
+// Threads come later: post.json keeps a `threads` key at null for it.
+
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { hostname } from "node:os";
+import { basename, join } from "node:path";
+import { parseArgs } from "node:util";
+import { checkCaption, checkPost, captionLength, hashtags, mb } from "./checks.ts";
+import { bucketPrefix, loadIg, loadS3, postsRoot } from "./config.ts";
+import { fetchApi, realSleep, type Ig } from "./instagram.ts";
+import {
+  addEvent,
+  dirName,
+  emptyPost,
+  folderFrames,
+  hasPost,
+  listPostDirs,
+  nextNumber,
+  normalize,
+  postPath,
+  readCaption,
+  readPost,
+  resolvePost,
+  writePost,
+  type Post,
+} from "./post.ts";
+import { preflight, publish } from "./publish.ts";
+import { refusal } from "./readonly.ts";
+import { PUBLISH_TIME, TZ, formatLocal, fresher, lockState, parseMarker, zonedToUtc } from "./schedule.ts";
+import type { S3Client } from "./s3.ts";
+import { bucketClient, contentType, objectKey, publicUrl, s3Storage, verifyUrls, type Storage } from "./storage.ts";
+import { listBucketPosts, tick } from "./tick.ts";
+import { daysLeft, refreshAndSave, refreshBeforeTick } from "./token.ts";
+
+export { daysLeft };
+
+const HELP: Record<string, string> = {
+  "": `zerno — photo posts to Instagram through the Graph API
+
+  zerno new <slug> [--series <name>]     new folder NNN-<slug> and post.json (draft)
+  zerno check <post>                     frames, caption, post.json against Instagram's limits
+  zerno upload <post>                    frames, caption.txt, post.json to the bucket; urls in post.json
+  zerno preview <post>                   what goes to Instagram + the contact sheet preview.jpg
+  zerno approve <post>                   status approved — only after the engineer's word
+  zerno publish <post> [--dry-run]       publish; --dry-run checks everything, creates no containers
+  zerno schedule <post> <YYYY-MM-DD>     to the queue: approved → queued on that day (Asia/Bangkok)
+  zerno unschedule <post>                off the queue: queued → approved
+  zerno queue                            the queue: approved and queued, locally and in the bucket
+  zerno tick [--dry-run]                 publish one post from the bucket dated today or earlier (timer)
+  zerno pull                             post.json from the bucket to the folders where the bucket copy is newer
+  zerno status [<post>]                  table of posts or one post
+  zerno refresh-token [--check]          refresh the token (--check: how many days are left)
+
+<post> — a folder path, NNN or NNN-slug. Details: zerno <command> --help
+Environment: PHOTO_POST_ROOT (post folders), PHOTO_POST_CONFIG (s3.env, ig.env), PHOTO_POST_PREFIX (posts),
+PHOTO_POST_HOST (machine name in history), PHOTO_POST_MAX_WIDTH (only for a size trial: lift the width limit 1440)
+Read-only: new, upload, preview, approve, schedule, unschedule, pull, publish and tick without --dry-run, refresh-token without --check refuse; publishing runs from the dotfiles timer photo-post-tick.timer on dirac.`,
+  new: `zerno new <slug> [--series <name>]
+
+The number is the largest NNN in the posts folder + 1. If the folder NNN-<slug> already exists
+without a post.json, post.json is written for it with its number (this is how posts assembled by hand are adopted).`,
+  check: `zerno check <post>
+
+Frames NN-<name>.jpg (1–10, JPEG, up to 8 MB, width 320–1440, aspect ratio 4:5 … 1.91:1),
+caption (up to 2200 characters, up to 30 hashtags), the fields of post.json. Exit code 1 on an error.`,
+  upload: `zerno upload <post>
+
+For a draft it first updates frames from the folder. Puts the frames, caption.txt and post.json into
+<S3_BUCKET>/<PHOTO_POST_PREFIX>/<NNN-slug>/, checks a HEAD of every frame at its public
+URL (200 + image/jpeg), writes urls and puts post.json once more.`,
+  preview: `zerno preview <post>
+
+Number, status, frames with their public URLs and sizes, the caption as is, the number of characters
+and hashtags. Builds preview.jpg in the post folder (montage); it does not go to the bucket.`,
+  approve: `zerno approve <post>
+
+draft → approved, an event in history, post.json to the bucket again. Needs a clean check and
+uploaded urls. The lead chat runs it only after the engineer's word.`,
+  publish: `zerno publish <post> [--dry-run]
+
+Refuses if status is not approved, instagram.media_id is set, urls are missing or a URL does not answer,
+check has errors, the quota is used up. --dry-run makes all these checks and creates no
+containers. Otherwise: containers → FINISHED → media_publish → permalink; post.json
+(status published, instagram, history) locally and in the bucket. On a failure the container ids and
+the error stay in history, exit code 1.`,
+  schedule: `zerno schedule <post> <YYYY-MM-DD>
+
+Only for approved. The date is in Asia/Bangkok; the time is set only by the timer: publishing today
+runs from the dotfiles timer photo-post-tick.timer on dirac, once a day at 16:20 Asia/Bangkok.
+post.json gets publish_at — that date at 16:20 in UTC, status queued and
+the event scheduled. The frames must
+already be in the bucket (HEAD of every public URL: 200 + image/jpeg). caption.txt and post.json
+go to the bucket. Refuses if the bucket copy of post.json is newer than the local one (pull).`,
+  unschedule: `zerno unschedule <post>
+
+queued → approved, publish_at null, the event unscheduled, post.json to the bucket. Refuses if in
+the bucket the post is no longer queued (pull first) or tick is publishing it right now.`,
+  queue: `zerno queue
+
+Posts approved and queued: status and time (Asia/Bangkok) locally and in the bucket.`,
+  tick: `zerno tick [--dry-run]
+
+For a timer on a machine without the post folders: reads the bucket only. Takes the oldest queued
+post dated today or earlier (at most one per run; none — exits 0 silently), sets the marker
+<post>/.publishing (another run younger than 30 minutes — wait), publishes by the public URLs
+of the frames and writes post.json back to the bucket after every step. Late by more than 36 hours —
+publishes and says so. A refused check — status approved and tick_refused in history;
+three failures in a row — approved too. Before publishing it refreshes the token if
+IG_TOKEN_EXPIRES_AT is less than 10 days away (or the expiry is unknown). --dry-run: checks only,
+writes and creates nothing. Exit code 1 on a failure.`,
+  pull: `zerno pull
+
+For every post in the bucket that has a local folder: if the last history event of the bucket copy
+is later than the local one, the local post.json is replaced with the bucket copy.`,
+  status: `zerno status [<post>]
+
+Without an argument — a table: number, slug, status, frames, permalink. With an argument — one post.`,
+  "refresh-token": `zerno refresh-token [--check]
+
+--check: how many days are left by IG_TOKEN_EXPIRES_AT in ig.env. Without the flag: exchanges
+the token (it must be at least 24 hours old), ig.env is rewritten whole through
+a temporary file (mode 600) with the new IG_TOKEN and IG_TOKEN_EXPIRES_AT.`,
+};
+
+const log = (msg: string) => console.error(`  · ${msg}`);
+
+function fail(msg: string, code = 1): never {
+  console.error(`zerno: ${msg}`);
+  process.exit(code);
+}
+
+function needPost(ref: string | undefined, cmd: string): string {
+  if (!ref) fail(`<post> is required\n\n${HELP[cmd]}`, 2);
+  return resolvePost(postsRoot(), ref);
+}
+
+function printReport(r: { errors: string[]; warnings: string[] }): void {
+  for (const w of r.warnings) console.log(`  warning: ${w}`);
+  for (const e of r.errors) console.log(`  ERROR: ${e}`);
+}
+
+function runCheck(dir: string, post: Post) {
+  let caption: string | null = null;
+  try {
+    caption = readCaption(dir, post);
+  } catch {
+    caption = null;
+  }
+  return checkPost(dir, basename(dir), post, caption);
+}
+
+function cmdNew(slug: string | undefined, series: string | undefined): void {
+  if (!slug) fail(`<slug> is required\n\n${HELP.new}`, 2);
+  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) fail(`slug "${slug}": only a-z, 0-9 and hyphens`, 2);
+  const root = postsRoot();
+  const existing = listPostDirs(root).find((d) => d.slice(4) === slug);
+  let dir: string;
+  let number: string;
+  if (existing) {
+    dir = join(root, existing);
+    if (hasPost(dir)) fail(`${dir}/post.json already exists`);
+    number = existing.slice(0, 3);
+  } else {
+    number = nextNumber(root);
+    dir = join(root, `${number}-${slug}`);
+    mkdirSync(dir, { recursive: true });
+  }
+  const post = emptyPost(number, slug, series ?? null);
+  post.frames = folderFrames(dir).frames;
+  addEvent(post, "created", existing ? { adopted: true } : {});
+  writePost(dir, post);
+  console.log(`${dir}/post.json: ${number}-${slug}, draft, frames ${post.frames.length}`);
+}
+
+function cmdCheck(dir: string): boolean {
+  const post = readPost(dir);
+  const r = runCheck(dir, post);
+  console.log(`${dirName(post)}: ${post.status}, frames ${r.frames.length}`);
+  for (const f of r.frames) console.log(`  ${f.name}  ${f.width}x${f.height}  ${f.colorspace}  ${mb(f.bytes)}`);
+  if (r.caption !== null) console.log(`  caption: ${captionLength(r.caption)}/2200 characters, hashtags ${hashtags(r.caption).length}/30`);
+  printReport(r);
+  console.log(r.errors.length ? `errors: ${r.errors.length}` : "check: ok");
+  return r.errors.length === 0;
+}
+
+async function putPostJson(storage: Storage, dir: string, post: Post): Promise<void> {
+  await storage.put(join(dir, "post.json"), objectKey(bucketPrefix(), dirName(post), "post.json"), contentType("post.json"));
+}
+
+async function cmdUpload(dir: string): Promise<boolean> {
+  const post = readPost(dir);
+  if (post.status !== "draft") fail(`status ${post.status}: upload is for draft only — frames do not change after approval`);
+  post.frames = folderFrames(dir).frames;
+  const r = runCheck(dir, post);
+  if (r.errors.length) {
+    printReport(r);
+    fail("check has errors, upload not started");
+  }
+  const s3 = loadS3();
+  const storage = s3Storage(s3);
+  const prefix = bucketPrefix();
+  const files = [...post.frames, post.caption_file];
+  for (const f of files) {
+    const key = objectKey(prefix, dirName(post), f);
+    await storage.put(join(dir, f), key, contentType(f));
+    console.log(`  ${s3.bucket}/${key}`);
+  }
+  const urls = post.frames.map((f) => publicUrl(s3, objectKey(prefix, dirName(post), f)));
+  const problems = await verifyUrls(storage, urls);
+  if (problems.length) {
+    for (const p of problems) console.log(`  ERROR: ${p}`);
+    fail("public URLs do not answer, urls not written");
+  }
+  post.urls = urls;
+  addEvent(post, "uploaded", { bucket: s3.bucket, prefix: `${prefix}/${dirName(post)}`, frames: post.frames.length });
+  writePost(dir, post);
+  await putPostJson(storage, dir, post);
+  console.log(`  ${s3.bucket}/${objectKey(prefix, dirName(post), "post.json")}`);
+  console.log(`upload: ok, ${urls.length} frames answer 200 image/jpeg`);
+  return true;
+}
+
+function cmdPreview(dir: string): boolean {
+  const post = readPost(dir);
+  const caption = readCaption(dir, post);
+  const { frames } = folderFrames(dir);
+  console.log(`post ${post.number} — ${post.slug}${post.series ? ` (${post.series})` : ""}`);
+  console.log(`status: ${post.status}`);
+  console.log(`frames (${frames.length}):`);
+  frames.forEach((f, i) => {
+    const url = post.urls?.[post.frames.indexOf(f)] ?? "not uploaded";
+    console.log(`  ${String(i + 1).padStart(2)}. ${f}  ${mb(statSync(join(dir, f)).size)}  ${url}`);
+    const alt = post.alt_text?.[f];
+    if (alt) console.log(`      alt: ${alt}`);
+  });
+  console.log("caption:\n-----");
+  console.log(caption);
+  console.log("-----");
+  console.log(`characters ${captionLength(caption)}/2200, hashtags ${hashtags(caption).length}/30`);
+  const sheet = join(dir, "preview.jpg");
+  const cols = String(Math.min(frames.length, 5));
+  execFileSync(
+    "montage",
+    [...frames.map((f) => join(dir, f)), "-tile", `${cols}x`, "-geometry", "360x360+6+6", "-background", "#1a1a1a", "-quality", "85", sheet],
+    { stdio: ["ignore", "ignore", "inherit"] },
+  );
+  console.log(`contact sheet: ${sheet}`);
+  return true;
+}
+
+async function cmdApprove(dir: string): Promise<boolean> {
+  const post = readPost(dir);
+  if (post.status !== "draft") fail(`status ${post.status}, approve only from draft`);
+  const r = runCheck(dir, post);
+  if (r.errors.length || r.warnings.some((w) => w.startsWith("frames"))) {
+    printReport(r);
+    fail("check is not clean, approve not done");
+  }
+  if (!post.urls) fail("no urls: upload first, so that what is approved is what lies in the bucket");
+  post.status = "approved";
+  addEvent(post, "approved");
+  writePost(dir, post);
+  await putPostJson(s3Storage(loadS3()), dir, post);
+  console.log(`${dirName(post)}: approved`);
+  return true;
+}
+
+function makeIg(): Ig {
+  return { cfg: loadIg(), api: fetchApi, sleep: realSleep, log };
+}
+
+async function cmdPublish(dir: string, dryRun: boolean): Promise<boolean> {
+  const post = readPost(dir);
+  const r = runCheck(dir, post);
+  printReport({ errors: [], warnings: r.warnings });
+  const storage = s3Storage(loadS3());
+  const ig = makeIg();
+  const deps = {
+    ig,
+    storage,
+    log,
+    save: async (p: Post) => writePost(dir, p),
+  };
+  const pf = await preflight(post, r.errors, deps);
+  if (pf.quota) console.log(`  quota: ${pf.quota.usage}/${pf.quota.total ?? "?"} per 24 hours`);
+  if (!pf.ok) {
+    for (const p of pf.problems) console.log(`  REFUSED: ${p}`);
+    console.log(dryRun ? "publish --dry-run: publishing refused" : "publish: not started");
+    return false;
+  }
+  const kind = post.frames.length === 1 ? "single frame" : `carousel of ${post.frames.length}`;
+  if (dryRun) {
+    console.log(`  ${post.urls!.length} URLs answer 200 image/jpeg`);
+    console.log(`publish --dry-run: ok — ${dirName(post)}, ${kind}; no containers created`);
+    return true;
+  }
+  const caption = readCaption(dir, post);
+  let ok = true;
+  try {
+    await publish(post, caption, deps);
+    console.log(`published: ${post.instagram?.media_id} ${post.instagram?.permalink ?? "(permalink not received)"}`);
+  } catch (e) {
+    ok = false;
+    console.log(`  ERROR: ${(e as Error).message}`);
+    console.log("publish: failed, the container ids and the error are in history");
+  }
+  try {
+    await putPostJson(storage, dir, post);
+  } catch (e) {
+    ok = false;
+    console.log(`  post.json did not reach the bucket: ${(e as Error).message}`);
+  }
+  return ok;
+}
+
+function cmdStatus(ref: string | undefined): boolean {
+  const root = postsRoot();
+  if (ref) {
+    const dir = resolvePost(root, ref);
+    const p = readPost(dir);
+    console.log(JSON.stringify({ ...p, history: p.history.slice(-10) }, null, 2));
+    return true;
+  }
+  const rows = listPostDirs(root).map((d) => {
+    const dir = join(root, d);
+    if (!hasPost(dir)) return [d.slice(0, 3), d.slice(4), "—", String(folderFrames(dir).frames.length), "no post.json"];
+    try {
+      const p = readPost(dir);
+      return [p.number, p.slug, p.status, String(p.frames.length), p.instagram?.permalink ?? ""];
+    } catch (e) {
+      return [d.slice(0, 3), d.slice(4), "?", "", (e as Error).message];
+    }
+  });
+  const head = ["number", "slug", "status", "frames", "permalink"];
+  const width = head.map((h, i) => Math.max(h.length, ...rows.map((r) => r[i].length)));
+  for (const r of [head, ...rows]) console.log(r.map((c, i) => (i === r.length - 1 ? c : c.padEnd(width[i]))).join("  "));
+  return true;
+}
+
+async function cmdRefresh(check: boolean): Promise<boolean> {
+  const cfg = loadIg();
+  if (check) {
+    if (!cfg.tokenExpiresAt) {
+      console.log("token expiry unknown: no IG_TOKEN_EXPIRES_AT in ig.env (it appears after the first refresh-token)");
+      return true;
+    }
+    if (Number.isNaN(Date.parse(cfg.tokenExpiresAt))) fail("IG_TOKEN_EXPIRES_AT in ig.env is not a date");
+    const left = daysLeft(cfg.tokenExpiresAt);
+    console.log(`token valid until ${cfg.tokenExpiresAt}, days left: ${left}`);
+    return left > 0;
+  }
+  const expiresAt = await refreshAndSave({ cfg, api: fetchApi, sleep: realSleep, log });
+  console.log(`token refreshed until ${expiresAt}; ${cfg.file} rewritten`);
+  return true;
+}
+
+interface BucketCopy {
+  post: Post;
+  text: string;
+}
+
+async function bucketCopy(client: S3Client, post: Post): Promise<BucketCopy | null> {
+  const buf = await client.get(objectKey(bucketPrefix(), dirName(post), "post.json"));
+  if (!buf) return null;
+  const text = buf.toString("utf8");
+  return { post: normalize(JSON.parse(text), dirName(post)), text };
+}
+
+function refuseIfBucketNewer(dir: string, local: Post, remote: BucketCopy | null): void {
+  if (!remote) return;
+  const f = fresher(remote.post, remote.text, local, readFileSync(postPath(dir), "utf8"));
+  if (f === "bucket" || f === "diverged")
+    fail(`the bucket copy of post.json ${f === "bucket" ? "is newer than the local one" : "diverges from the local one"} (status in the bucket ${remote.post.status}): zerno pull first`);
+}
+
+async function cmdSchedule(dir: string, date: string | undefined, extra: string | undefined): Promise<boolean> {
+  if (!date) fail(`a date is required\n\n${HELP.schedule}`, 2);
+  if (extra) fail(`extra argument "${extra}": the time is set only by the dotfiles timer photo-post-tick.timer on dirac (${PUBLISH_TIME} ${TZ})`, 2);
+  const publishAt = zonedToUtc(date, PUBLISH_TIME);
+  const post = readPost(dir);
+  if (post.status !== "approved") fail(`status ${post.status}, schedule only for approved`);
+  if (!post.urls || post.urls.length !== post.frames.length) fail("no urls, or their number differs from the number of frames: upload first");
+  const cr = checkCaption(readCaption(dir, post));
+  if (cr.errors.length) {
+    printReport(cr);
+    fail("caption has errors, not queued");
+  }
+  const s3 = loadS3();
+  const client = bucketClient(s3);
+  const storage = s3Storage(s3, client);
+  refuseIfBucketNewer(dir, post, await bucketCopy(client, post));
+  const problems = await verifyUrls(storage, post.urls);
+  if (problems.length) {
+    for (const p of problems) console.log(`  ERROR: ${p}`);
+    fail("frames in the bucket do not answer at their public URLs, not queued");
+  }
+  const today = formatLocal(new Date().toISOString()).slice(0, 10);
+  if (date < today) console.log(`  warning: ${date} has passed — the post goes out on the next tick`);
+  else if (date === today && Date.parse(publishAt) <= Date.now())
+    console.log(`  warning: the timer already ran today at ${PUBLISH_TIME} — the post goes out tomorrow at ${PUBLISH_TIME} from the dotfiles timer on dirac`);
+  post.status = "queued";
+  post.publish_at = publishAt;
+  addEvent(post, "scheduled", { publish_at: publishAt, local: `${date} ${PUBLISH_TIME} ${TZ}` });
+  writePost(dir, post);
+  await storage.put(join(dir, post.caption_file), objectKey(bucketPrefix(), dirName(post), post.caption_file), contentType(post.caption_file));
+  await putPostJson(storage, dir, post);
+  console.log(`${dirName(post)}: queued for ${formatLocal(publishAt)} ${TZ} (${publishAt}); caption.txt and post.json in the bucket`);
+  return true;
+}
+
+async function cmdUnschedule(dir: string): Promise<boolean> {
+  const post = readPost(dir);
+  if (post.status !== "queued") fail(`status ${post.status}, unschedule only for queued`);
+  const s3 = loadS3();
+  const client = bucketClient(s3);
+  const remote = await bucketCopy(client, post);
+  if (remote && remote.post.status !== "queued") fail(`status in the bucket ${remote.post.status}: zerno pull first`);
+  refuseIfBucketNewer(dir, post, remote);
+  const marker = parseMarker((await client.get(objectKey(bucketPrefix(), dirName(post), ".publishing")))?.toString("utf8") ?? null);
+  const lock = lockState(marker, new Date());
+  if (lock === "held") fail(`tick is publishing the post (${marker!.host}, since ${marker!.at}): wait and pull`);
+  if (lock === "stale") console.log(`  warning: stale .publishing marker from ${marker!.host} — the last tick crashed`);
+  post.status = "approved";
+  post.publish_at = null;
+  addEvent(post, "unscheduled");
+  writePost(dir, post);
+  await putPostJson(s3Storage(s3, client), dir, post);
+  console.log(`${dirName(post)}: approved, taken off the queue`);
+  return true;
+}
+
+function printTable(head: string[], rows: string[][]): void {
+  const width = head.map((h, i) => Math.max(h.length, ...rows.map((r) => r[i].length)));
+  for (const r of [head, ...rows]) console.log(r.map((c, i) => (i === r.length - 1 ? c : c.padEnd(width[i]))).join("  "));
+}
+
+async function cmdQueue(): Promise<boolean> {
+  const root = postsRoot();
+  const wanted = new Set(["approved", "queued"]);
+  const local = new Map<string, Post>();
+  for (const d of listPostDirs(root)) {
+    const dir = join(root, d);
+    if (!hasPost(dir)) continue;
+    try {
+      local.set(d, readPost(dir));
+    } catch {
+      continue;
+    }
+  }
+  const remote = new Map((await listBucketPosts(bucketClient(loadS3()), bucketPrefix(), log)).map((e) => [e.dir, e.post]));
+  const dirs = [...new Set([...local.keys(), ...remote.keys()])]
+    .filter((d) => wanted.has(local.get(d)?.status ?? "") || wanted.has(remote.get(d)?.status ?? ""))
+    .sort();
+  const when = (p: Post | undefined) => (p?.publish_at ? formatLocal(p.publish_at) : "—");
+  const rows = dirs.map((d) => {
+    const l = local.get(d);
+    const r = remote.get(d);
+    return [d, l?.status ?? "no folder", r?.status ?? "not in bucket", when(l), when(r)];
+  });
+  if (!rows.length) {
+    console.log("queue is empty: no approved or queued posts locally or in the bucket");
+    return true;
+  }
+  printTable(["post", "local", "bucket", `time local (${TZ})`, "time in bucket"], rows);
+  return true;
+}
+
+async function cmdPull(): Promise<boolean> {
+  const root = postsRoot();
+  const entries = await listBucketPosts(bucketClient(loadS3()), bucketPrefix(), log);
+  let pulled = 0;
+  let missing = 0;
+  for (const e of entries) {
+    const dir = join(root, e.dir);
+    if (!hasPost(dir)) {
+      missing++;
+      continue;
+    }
+    const localText = readFileSync(postPath(dir), "utf8");
+    const localPost = readPost(dir);
+    const f = fresher(e.post, e.text, localPost, localText);
+    if (f === "bucket") {
+      const tmp = `${postPath(dir)}.tmp-${process.pid}`;
+      writeFileSync(tmp, e.text.endsWith("\n") ? e.text : `${e.text}\n`);
+      renameSync(tmp, postPath(dir));
+      pulled++;
+      console.log(`  ${e.dir}: ${localPost.status} → ${e.post.status}${e.post.instagram?.permalink ? ` ${e.post.instagram.permalink}` : ""}`);
+    } else if (f === "local") console.log(`  ${e.dir}: the local copy is newer than the bucket — left alone`);
+    else if (f === "diverged") console.log(`  warning: ${e.dir}: the copies diverge with the same last event — left alone`);
+  }
+  console.log(`pull: updated ${pulled} of ${entries.length}${missing ? `; without a local folder ${missing}` : ""}`);
+  return true;
+}
+
+async function cmdTick(dryRun: boolean): Promise<boolean> {
+  const s3 = loadS3();
+  const client = bucketClient(s3);
+  const ig = makeIg();
+  const ok = await refreshBeforeTick(ig, dryRun, (m) => console.log(m));
+  const r = await tick({
+    client,
+    prefix: bucketPrefix(),
+    ig,
+    storage: s3Storage(s3, client),
+    log,
+    out: (m) => console.log(m),
+    now: () => new Date(),
+    host: process.env.PHOTO_POST_HOST || hostname(),
+    pid: process.pid,
+    dryRun,
+    sleep: realSleep,
+  });
+  return ok && r.ok;
+}
+
+async function main(): Promise<void> {
+  const [cmd, ...rest] = process.argv.slice(2);
+  const { values, positionals } = parseArgs({
+    args: rest,
+    allowPositionals: true,
+    options: {
+      help: { type: "boolean", short: "h", default: false },
+      series: { type: "string" },
+      "dry-run": { type: "boolean", default: false },
+      check: { type: "boolean", default: false },
+    },
+  });
+  if (!cmd || cmd === "--help" || cmd === "-h" || cmd === "help") {
+    console.log(HELP[""]);
+    return;
+  }
+  if (!(cmd in HELP)) fail(`unknown command ${cmd}\n\n${HELP[""]}`, 2);
+  if (values.help) {
+    console.log(HELP[cmd]);
+    return;
+  }
+  const refused = refusal(cmd, { dryRun: values["dry-run"], check: values.check });
+  if (refused) fail(refused);
+  const ref = positionals[0];
+  let ok = true;
+  switch (cmd) {
+    case "new":
+      cmdNew(ref, values.series);
+      break;
+    case "check":
+      ok = cmdCheck(needPost(ref, cmd));
+      break;
+    case "upload":
+      ok = await cmdUpload(needPost(ref, cmd));
+      break;
+    case "preview":
+      ok = cmdPreview(needPost(ref, cmd));
+      break;
+    case "approve":
+      ok = await cmdApprove(needPost(ref, cmd));
+      break;
+    case "publish":
+      ok = await cmdPublish(needPost(ref, cmd), values["dry-run"]);
+      break;
+    case "schedule":
+      ok = await cmdSchedule(needPost(ref, cmd), positionals[1], positionals[2]);
+      break;
+    case "unschedule":
+      ok = await cmdUnschedule(needPost(ref, cmd));
+      break;
+    case "queue":
+      ok = await cmdQueue();
+      break;
+    case "tick":
+      ok = await cmdTick(values["dry-run"]);
+      break;
+    case "pull":
+      ok = await cmdPull();
+      break;
+    case "status":
+      ok = cmdStatus(ref);
+      break;
+    case "refresh-token":
+      ok = await cmdRefresh(values.check);
+      break;
+  }
+  if (!ok) process.exit(1);
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  main().catch((e) => fail((e as Error).message));
+}
+
