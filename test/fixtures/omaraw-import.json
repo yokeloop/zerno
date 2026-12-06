@@ -1,0 +1,14 @@
+{
+  "autoTagFailed": 0,
+  "backupFailed": 0,
+  "catalog": "/photos/catalog.db",
+  "duplicates": 0,
+  "failed": 0,
+  "folder": "/photos/moved",
+  "imported": 4,
+  "message": "Imported 4 photos",
+  "mode": "add",
+  "ok": true,
+  "skipped": 0,
+  "verb": "import"
+}

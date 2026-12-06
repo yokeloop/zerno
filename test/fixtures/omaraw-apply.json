@@ -1,0 +1,27 @@
+{
+  "catalog": "/photos/catalog.db",
+  "done": 3,
+  "failed": 0,
+  "firstEdit": "the photo was new, so it first got the automatic first edit (Reset in Develop removes it)",
+  "historyEnd": 17,
+  "ok": true,
+  "photo": 1,
+  "results": [
+    {
+      "index": 0,
+      "ok": true,
+      "op": "engine.setParam"
+    },
+    {
+      "index": 1,
+      "ok": true,
+      "op": "engine.setParam"
+    },
+    {
+      "index": 2,
+      "ok": true,
+      "op": "engine.setParam"
+    }
+  ],
+  "verb": "apply"
+}
