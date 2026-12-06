@@ -2,7 +2,8 @@
 
 Read on 2026-12-06 from `omaraw` on einstein, on a throwaway catalog made with
 `--new-catalog`. Every call is `omaraw --headless --catalog <catalog> …`; the answer is
-one JSON object on stdout. Paths are replaced by `/photos/…`, answers are trimmed to the
+one JSON object on stdout. Sections 7–11 were read the same way for `zerno series` on
+omaraw 0.1.0-beta.11. Paths are replaced by `/photos/…`, answers are trimmed to the
 fields zerno reads. The saved answers are in `test/fixtures/omaraw-*.json`.
 
 ## 1. ops — the arguments of the catalog operations
@@ -128,6 +129,129 @@ echo '{"photo": 1, "ops": [{"op": "catalog.relinkFolder", "args": [1, "/photos/m
 What zerno relies on: `select path from folders` and `select path from assets` show
 `/photos/moved` for the folder's row and for every frame of it; the ids and `edit_rev`
 stay the same.
+
+## 7. list --flag pick — the frames the photographer picked
+
+```sh
+omaraw --headless --catalog /photos/catalog.db list --flag pick
+```
+
+```json
+{"ok": true, "verb": "list", "count": 25,
+ "photos": [{"id": 1, "filename": "DSCF0001.RAF", "path": "/photos/raw/DSCF0001.RAF",
+             "capturedIso": "2026-12-05T15:22:07", "flag": 1, "rating": 0}]}
+```
+
+What `zerno series` relies on: the frames are the rows of `photos`, each with `id`,
+`filename`, `path` and `capturedIso` (local time, no zone). A pick is `flag` 1;
+`list --rating N` takes the frames with N stars or more in the same shape.
+
+## 8. inspect --photo --full — crop, history position and the four modules
+
+```sh
+omaraw --headless --catalog /photos/catalog.db inspect --photo 1 --full
+```
+
+```json
+{"ok": true, "verb": "inspect", "photo": {"id": 1},
+ "develop": {
+   "crop": {"cx": 0, "cy": 0, "cw": 1, "ch": 1, "enabled": false, "origW": 5152, "origH": 7728, "ratioN": -1, "ratioD": -1},
+   "historyEnd": 11,
+   "params": [
+     {"op": "sharpen", "field": "amount",   "value": 0.5,  "def": 0.5,  "min": 0,    "max": 2,   "enabled": false},
+     {"op": "grain",   "field": "strength", "value": 25,   "def": 25,   "min": 0,    "max": 100, "enabled": false},
+     {"op": "grain",   "field": "scale",    "value": 7.5,  "def": 7.5,  "min": 0.09, "max": 30,  "enabled": false},
+     {"op": "ashift",  "field": "rotation", "value": 0,    "def": 0,    "min": -180, "max": 180, "enabled": false}
+   ]}}
+```
+
+What `zerno series` relies on: a frame nobody edited has `develop.crop.enabled` false and
+the rows of `grain`, `sharpen` and `ashift` with `enabled: false`, their `value` at `def`.
+A field counts as the frame's own only when its row is `enabled: true`: `series` never
+reads a `value` alone. `develop.crop.origW` and `origH` are the frame's size, upright.
+`develop.historyEnd` is the frame's position in its Develop history. The saved answer is
+`test/fixtures/series-inspect-plain.json`.
+
+## 9. apply — a snapshot and its history position
+
+```sh
+echo '{"photo": 1, "ops": [{"op": "catalog.saveSnapshot", "args": [1, "check before"]},
+                           {"op": "catalog.snapshots", "args": [1]}]}' \
+  | omaraw --headless --catalog /photos/catalog.db apply -
+```
+
+```json
+{"ok": true, "done": 2, "failed": 0, "photo": 1, "historyEnd": 14,
+ "firstEdit": "the photo was new, so it first got the automatic first edit (Reset in Develop removes it)",
+ "results": [{"index": 0, "ok": true, "op": "catalog.saveSnapshot", "result": 1},
+             {"index": 1, "ok": true, "op": "catalog.snapshots",
+              "result": [{"id": 1, "name": "check before", "historyEnd": 14, "createdAt": "2026-12-06T15:20:06"}]}]}
+```
+
+What `zerno series` relies on: `results[0].result` is the new snapshot's id, and the row
+with that id in `results[1].result` carries `historyEnd`, the position `undo` returns to.
+A frame never opened in Develop gets OmaRAW's automatic first edit on its first `apply`,
+before the snapshot, so the snapshot holds the frame as it opens.
+
+## 10. apply — horizon, crop, grain, sharpening and the export
+
+```sh
+echo '{"photo": 1, "ops": [
+  {"op": "engine.setParam", "args": ["grain", "strength", 12]},
+  {"op": "engine.setParam", "args": ["grain", "scale", 4]},
+  {"op": "engine.setParam", "args": ["sharpen", "amount", 0.3]},
+  {"op": "engine.setParam", "args": ["ashift", "cropmode", 2]},
+  {"op": "engine.setParam", "args": ["ashift", "rotation", 1.5]},
+  {"op": "engine.setCrop", "args": [0.1, 0.1, 0.9, 0.9, 4, 5]},
+  {"op": "engine.exportJpeg", "args": ["/photos/look.jpg", 1600, 90]}]}' \
+  | omaraw --headless --catalog /photos/catalog.db apply -
+```
+
+```json
+{"ok": true, "done": 7, "failed": 0, "photo": 1, "historyEnd": 20,
+ "results": [{"index": 0, "ok": true, "op": "engine.setParam"}, "…",
+             {"index": 5, "ok": true, "op": "engine.setCrop"},
+             {"index": 6, "ok": true, "op": "engine.exportJpeg", "wrote": "/photos/look.jpg"}]}
+```
+
+`inspect --photo 1 --full` afterwards:
+
+```json
+{"crop": {"cx": 0.1, "cy": 0.1, "cw": 0.9, "ch": 0.9, "enabled": true, "ratioN": 4, "ratioD": 5},
+ "historyEnd": 20,
+ "params": [{"op": "sharpen", "field": "amount",   "value": 0.30000001192092896, "enabled": true},
+            {"op": "grain",   "field": "strength", "value": 12,  "enabled": true},
+            {"op": "grain",   "field": "scale",    "value": 4,   "enabled": true},
+            {"op": "ashift",  "field": "rotation", "value": 1.5, "enabled": true},
+            {"op": "ashift",  "field": "cropmode", "value": 2,   "enabled": true}]}
+```
+
+What `zerno series` relies on: the answer ends with `historyEnd`, one step per
+`engine.setParam` and `engine.setCrop`; `engine.exportJpeg` adds no step. The four
+numbers of `engine.setCrop` are left, top, right and bottom in fractions of the upright
+frame, and `inspect` shows them as `cx`, `cy`, `cw`, `ch` — `cw` and `ch` are the right
+and the bottom edge, not a width and a height. The two ratio arguments do not shape the
+crop: `look.jpg` came out 1065×1600, the frame's own 2:3, so `series` computes the 4:5
+rectangle itself. OmaRAW takes a wrong module or field name without an error, so `series`
+reads every value back. The saved answer is `test/fixtures/series-inspect-edited.json`.
+
+## 11. apply — engine.jumpHistory returns the frame
+
+```sh
+echo '{"photo": 1, "ops": [{"op": "engine.jumpHistory", "args": [14]}]}' \
+  | omaraw --headless --catalog /photos/catalog.db apply -
+```
+
+```json
+{"ok": true, "done": 1, "failed": 0, "photo": 1, "historyEnd": 14,
+ "results": [{"index": 0, "ok": true, "op": "engine.jumpHistory"}]}
+```
+
+What `zerno series` relies on: after the jump to the `historyEnd` of the snapshot row,
+`inspect` shows `develop.crop.enabled` false, `historyEnd` 14 and the rows of `grain`,
+`sharpen` and `ashift` off at their defaults, and a second `inspect` in a new process shows
+the same. OmaRAW has no operation that restores a snapshot; the snapshot stays in the
+History panel.
 
 ## The open window
 

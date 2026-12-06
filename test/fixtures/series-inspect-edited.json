@@ -1,0 +1,117 @@
+{
+  "ok": true,
+  "verb": "inspect",
+  "photo": {
+    "id": 1
+  },
+  "develop": {
+    "crop": {
+      "ch": 0.8999999761581421,
+      "constrain": 2,
+      "cw": 0.8999999761581421,
+      "cx": 0.10000000149011612,
+      "cy": 0.10000000149011612,
+      "enabled": true,
+      "found": true,
+      "geometryAvailable": true,
+      "orientation": 5,
+      "origH": 7728,
+      "origW": 5152,
+      "ratioD": 5,
+      "ratioN": 4
+    },
+    "historyEnd": 20,
+    "params": [
+      {
+        "op": "sharpen",
+        "field": "amount",
+        "label": "Sharpen amount",
+        "value": 0.30000001192092896,
+        "def": 0.5,
+        "min": 0,
+        "max": 2,
+        "enabled": true
+      },
+      {
+        "op": "sharpen",
+        "field": "radius",
+        "label": "Sharpen radius",
+        "value": 2,
+        "def": 2,
+        "min": 0,
+        "max": 99,
+        "enabled": true
+      },
+      {
+        "op": "grain",
+        "field": "strength",
+        "label": "Grain",
+        "value": 12,
+        "def": 25,
+        "min": 0,
+        "max": 100,
+        "enabled": true
+      },
+      {
+        "op": "grain",
+        "field": "scale",
+        "label": "Grain size",
+        "value": 4,
+        "def": 7.504690647125244,
+        "min": 0.0938086286187172,
+        "max": 30.018762588500977,
+        "enabled": true
+      },
+      {
+        "op": "grain",
+        "field": "midtones_bias",
+        "label": "Grain mid-tone bias",
+        "value": 100,
+        "def": 100,
+        "min": 0,
+        "max": 100,
+        "enabled": true
+      },
+      {
+        "op": "ashift",
+        "field": "rotation",
+        "label": "Rotate",
+        "value": 1.5,
+        "def": 0,
+        "min": -180,
+        "max": 180,
+        "enabled": true
+      },
+      {
+        "op": "ashift",
+        "field": "lensshift_v",
+        "label": "Vertical",
+        "value": 0,
+        "def": 0,
+        "min": -2,
+        "max": 2,
+        "enabled": true
+      },
+      {
+        "op": "ashift",
+        "field": "lensshift_h",
+        "label": "Horizontal",
+        "value": 0,
+        "def": 0,
+        "min": -2,
+        "max": 2,
+        "enabled": true
+      },
+      {
+        "op": "ashift",
+        "field": "cropmode",
+        "label": "Constrain crop",
+        "value": 2,
+        "def": 1,
+        "min": 0,
+        "max": 2,
+        "enabled": true
+      }
+    ]
+  }
+}

@@ -77,8 +77,14 @@ Another recipe is named in the output with its frames, and those frames are left
 
 The variables: `ZERNO_CATALOG` (the catalog, `~/.local/share/omaraw/catalog.db`), `RAW_SYNC_DEST` (the RAW root, `~/Pictures/RAW`), `ZERNO_STATE` (the folder of the state file of an unfinished run, `~/.local/state/zerno`). The calls of the OmaRAW command line zerno relies on are in `docs/omaraw-calls.md`.
 
+### Post series
+
+`pnpm zerno series` makes posts of 10 frames from the frames the photographer picked in OmaRAW, in capture order, in four subcommands. `prepare` lists the picks, splits them into posts, exports a preview of each frame and writes `decisions.json` into the run folder `<post root>/_series/<YYYYMMDD-HHMM>/`. Between `prepare` and `build` the agent looks at the previews and writes into `decisions.json` a horizon angle, a 4:5 crop and an English caption per frame, and the name and slug of the series. `build` writes the horizon, the crop, grain and sharpening into the catalog after a snapshot of each frame, exports the final 1440×1800 frames and a contact sheet per post. The photographer's own crop, levelling, grain and sharpening are left as they were, and the build names those frames.
+
+Nothing is kept before the photographer's yes. After a no, `undo` returns every frame the build changed to its state before the build. After a yes, `keep` builds local draft folders `NNN-<slug>-NN` with the frames, `caption.txt` and `post.json`, and the file `series-<first>-<last>.json` with one publishing date per post; `upload`, `approve` and `schedule` stay refused. The variables: `ZERNO_CATALOG` (the catalog) and `PHOTO_POST_ROOT` (the post folders and the run folders). OmaRAW must be closed; flags, ratings and labels are never set.
+
 ## Status
 
-The project has just been set up. The series "Spectrum" is still published the old way, and nothing is published from here until it ends. The publishing code is here, read-only (see The tool); the processing rules move here as a separate task. The card import is here: `pnpm zerno import`.
+The project has just been set up. The series "Spectrum" is still published the old way, and nothing is published from here until it ends. The publishing code is here, read-only (see The tool); the processing rules move here as a separate task. The card import is here: `pnpm zerno import`. The post series command is here: `pnpm zerno series`.
 
 Tasks live in yokeloop's YouTrack, project ZRN.

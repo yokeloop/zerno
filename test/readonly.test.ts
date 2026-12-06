@@ -28,6 +28,7 @@ test("refusal: read commands and dry runs pass", () => {
   assert.equal(refusal("tick", { dryRun: true, check: false }), null);
   assert.equal(refusal("refresh-token", { dryRun: false, check: true }), null);
   assert.equal(refusal("import", { dryRun: false, check: false }), null);
+  assert.equal(refusal("series", { dryRun: false, check: false }), null);
 });
 
 test("zerno refuses a write command before reading the config", () => {
