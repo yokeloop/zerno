@@ -15,7 +15,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync
 import { hostname } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { parseArgs } from "node:util";
-import { checkCaption, checkPost, captionLength, hashtags, mb } from "./checks.ts";
+import { checkCaption, checkPost, captionLength, hashtags, identify, mb } from "./checks.ts";
 import { bucketPrefix, loadIg, loadS3, postsRoot } from "./config.ts";
 import { fetchApi, realSleep, type Ig } from "./instagram.ts";
 import {
@@ -46,7 +46,10 @@ import { readTags } from "./import/exif.ts";
 import { importDay } from "./import/omaraw-import.ts";
 import { runRawSync } from "./import/rawsync.ts";
 import { runImport, type ImportState } from "./import/run.ts";
-import { catalogPath, openOmaraw } from "./omaraw.ts";
+import { catalogPath, openOmaraw, preflight as omarawPreflight, stopLine } from "./omaraw.ts";
+import { openCatalog } from "./series/catalog.ts";
+import { runSeries } from "./series/command.ts";
+import { takenDates } from "./series/taken.ts";
 import { daysLeft, refreshAndSave, refreshBeforeTick } from "./token.ts";
 
 export { daysLeft };
@@ -68,6 +71,7 @@ const HELP: Record<string, string> = {
   zerno status [<post>]                  table of posts or one post
   zerno refresh-token [--check]          refresh the token (--check: how many days are left)
   zerno import [<card>]                  copy the Fuji card into day folders and add the new frames to the OmaRAW catalog
+  zerno series <prepare|build|keep|undo> [<run>]  post series from the frames picked in OmaRAW
 
 <post> — a folder path, NNN or NNN-slug. Details: zerno <command> --help
 Environment: PHOTO_POST_ROOT (post folders), PHOTO_POST_CONFIG (s3.env, ig.env), PHOTO_POST_PREFIX (posts),
@@ -160,6 +164,22 @@ Environment: ZERNO_CATALOG (the catalog, ~/.local/share/omaraw/catalog.db), RAW_
 ~/Pictures/RAW), ZERNO_STATE (the folder of import-pending.json, $XDG_STATE_HOME/zerno or ~/.local/state/zerno).
 OmaRAW must be closed. Places, flags, ratings and labels are not set.
 Needs raw-sync, exiftool, sqlite3 and omaraw on PATH.`,
+  series: `zerno series <prepare|build|keep|undo> [<run>] [--rating N]
+
+Makes posts of 10 frames from the frames picked in OmaRAW, in capture order:
+  prepare  lists the picks, splits them into posts, exports a preview of each frame and writes decisions.json;
+           --rating N takes the frames with at least N stars instead of the picks;
+  build    writes the agent's horizon and 4:5 crop from decisions.json, grain and sharpening into the catalog
+           after a snapshot of each frame, exports the final 1440x1800 frames and a contact sheet per post;
+  keep     after the photographer's yes: local draft folders NNN-<slug>-NN with the frames, caption.txt and
+           post.json, and series-<first>-<last>.json with one publishing date per post; it uploads, approves
+           and schedules nothing;
+  undo     after a no: every frame the build changed goes back to its history position before the build.
+<run> is a folder under <post root>/_series/; without it the latest run is taken.
+A field the photographer set — crop, levelling, grain, sharpening — is left as it was.
+Environment: ZERNO_CATALOG (the catalog, ~/.local/share/omaraw/catalog.db), PHOTO_POST_ROOT (post folders and runs).
+OmaRAW must be closed. Flags, ratings and labels are never set.
+Needs omaraw, magick and montage on PATH.`,
 };
 
 const log = (msg: string) => console.error(`  · ${msg}`);
@@ -613,6 +633,32 @@ async function cmdImport(card: string | undefined): Promise<boolean> {
   });
 }
 
+async function cmdSeries(sub: string | undefined, ref: string | undefined, rating: string | undefined): Promise<boolean> {
+  const o = openOmaraw();
+  const catalog = openCatalog(o);
+  let changed = false;
+  try {
+    omarawPreflight(o);
+    changed = true;
+    const root = postsRoot();
+    return await runSeries(sub, ref, { rating }, {
+      catalog,
+      root,
+      exec: (cmd, args) => {
+        execFileSync(cmd, args, { stdio: ["ignore", "ignore", "inherit"] });
+      },
+      identify,
+      taken: () => takenDates(root, () => listBucketPosts(bucketClient(loadS3()), bucketPrefix(), log)),
+      check: (dir, post, caption) => checkPost(dir, basename(dir), post, caption),
+      now: () => new Date(),
+      out: (m) => console.log(m),
+    });
+  } catch (e) {
+    const line = stopLine(e, changed);
+    throw line === null ? e : new Error(line);
+  }
+}
+
 async function main(): Promise<void> {
   const [cmd, ...rest] = process.argv.slice(2);
   const { values, positionals } = parseArgs({
@@ -623,6 +669,7 @@ async function main(): Promise<void> {
       series: { type: "string" },
       "dry-run": { type: "boolean", default: false },
       check: { type: "boolean", default: false },
+      rating: { type: "string" },
     },
   });
   if (!cmd || cmd === "--help" || cmd === "-h" || cmd === "help") {
@@ -680,6 +727,9 @@ async function main(): Promise<void> {
       break;
     case "import":
       ok = await cmdImport(ref);
+      break;
+    case "series":
+      ok = await cmdSeries(positionals[0], positionals[1], values.rating);
       break;
   }
   if (!ok) process.exit(1);
