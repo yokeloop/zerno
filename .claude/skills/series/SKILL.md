@@ -15,4 +15,4 @@ The script cannot choose a horizon or a crop by eye: you do, between `prepare` a
 6. Write `<run>/decisions.json`, run `pnpm zerno series build`, read its lines, and open every `<run>/sheet-<post>.jpg` with the Read tool.
 7. Show the photographer the paths of the sheets and of `<run>/final/`, the list of frames left as they were and the captions, and wait for the answer. Nothing else is run before it.
 8. After a yes — `pnpm zerno series keep`; the reply names the folders and the dates. After a no — `pnpm zerno series undo`; the reply names the frames it did not return, if any. After remarks on single frames — `undo`, the changed values in `decisions.json`, and `build` again.
-9. Never set a flag, a rating or a label. Never run `upload`, `approve` or `schedule`. Never delete a snapshot.
+9. Never set a flag, a rating or a label. Run `upload`, `approve` and `schedule` only after the photographer's word, in the order and with the dates `CLAUDE.md` names. Never delete a snapshot.

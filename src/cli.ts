@@ -61,7 +61,7 @@ const HELP: Record<string, string> = {
   zerno check <post>                     frames, caption, post.json against Instagram's limits
   zerno upload <post>                    frames, caption.txt, post.json to the bucket; urls in post.json
   zerno preview <post>                   what goes to Instagram + the contact sheet preview.jpg
-  zerno approve <post>                   status approved — only after the engineer's word
+  zerno approve <post>                   status approved — only after the photographer's word
   zerno publish <post> [--dry-run]       publish; --dry-run checks everything, creates no containers
   zerno schedule <post> <YYYY-MM-DD>     to the queue: approved → queued on that day (Asia/Bangkok)
   zerno unschedule <post>                off the queue: queued → approved
@@ -76,7 +76,8 @@ const HELP: Record<string, string> = {
 <post> — a folder path, NNN or NNN-slug. Details: zerno <command> --help
 Environment: PHOTO_POST_ROOT (post folders), PHOTO_POST_CONFIG (s3.env, ig.env), PHOTO_POST_PREFIX (posts),
 PHOTO_POST_HOST (machine name in history), PHOTO_POST_MAX_WIDTH (only for a size trial: lift the width limit 1440)
-Read-only: new, upload, preview, approve, schedule, unschedule, pull, publish and tick without --dry-run, refresh-token without --check refuse; publishing runs from the dotfiles timer photo-post-tick.timer on dirac.`,
+Off: new, preview, publish and tick without --dry-run, refresh-token without --check refuse; publishing runs from the dotfiles timer photo-post-tick.timer on dirac.
+upload, approve, schedule and unschedule write to the bucket: the agent runs them only after the photographer's word.`,
   new: `zerno new <slug> [--series <name>]
 
 The number is the largest NNN in the posts folder + 1. If the folder NNN-<slug> already exists
@@ -97,7 +98,7 @@ and hashtags. Builds preview.jpg in the post folder (montage); it does not go to
   approve: `zerno approve <post>
 
 draft → approved, an event in history, post.json to the bucket again. Needs a clean check and
-uploaded urls. The lead chat runs it only after the engineer's word.`,
+uploaded urls. The agent runs it only after the photographer's word.`,
   publish: `zerno publish <post> [--dry-run]
 
 Refuses if status is not approved, instagram.media_id is set, urls are missing or a URL does not answer,
