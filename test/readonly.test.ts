@@ -51,6 +51,11 @@ test("zerno refuses a write command before reading the config", () => {
   assert.equal(created.status, 1);
   assert.equal(created.stdout, "");
   assert.equal(created.stderr, `zerno: ${refusal("new", { dryRun: false, check: false })}\n`);
+  const top = run(["--help"]);
+  assert.equal(top.status, 0);
+  assert.ok(/^Off: new, preview, publish and tick without --dry-run/m.test(top.stdout), top.stdout);
+  assert.doesNotMatch(top.stdout, /Read-only/);
+  assert.doesNotMatch(top.stdout, /^Off:.*(upload|approve|schedule|pull)/m);
   const help = run(["publish", "--help"]);
   assert.equal(help.status, 0);
   assert.ok(help.stdout.startsWith("zerno publish <post> [--dry-run]"), help.stdout);
