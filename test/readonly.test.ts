@@ -1,5 +1,6 @@
-// The read-only switch: every write command refuses, the read commands and the
-// dry runs pass, and the CLI refuses before it reads a config file.
+// The switch: new, preview, publish and tick without --dry-run and refresh-token
+// without --check refuse, the queue commands, the read commands and the dry runs
+// pass, and the CLI refuses before it reads a config file.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -7,19 +8,19 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { READ_ONLY, refusal } from "../src/readonly.ts";
+import { OFF, refusal } from "../src/readonly.ts";
 
 test("refusal: every write command refuses", () => {
-  for (const cmd of ["new", "upload", "preview", "approve", "schedule", "unschedule", "pull"]) {
+  for (const cmd of ["new", "preview"]) {
     for (const flag of [false, true]) {
       const r = refusal(cmd, { dryRun: flag, check: flag });
-      assert.ok(r?.endsWith(READ_ONLY), `${cmd} ${flag}: ${r}`);
+      assert.ok(r?.endsWith(OFF), `${cmd} ${flag}: ${r}`);
     }
   }
-  assert.ok(refusal("publish", { dryRun: false, check: false })?.endsWith(READ_ONLY));
-  assert.ok(refusal("tick", { dryRun: false, check: false })?.endsWith(READ_ONLY));
-  assert.ok(refusal("refresh-token", { dryRun: false, check: false })?.endsWith(READ_ONLY));
-  assert.equal(refusal("publish", { dryRun: false, check: false }), `publish without --dry-run is off — ${READ_ONLY}`);
+  assert.ok(refusal("publish", { dryRun: false, check: false })?.endsWith(OFF));
+  assert.ok(refusal("tick", { dryRun: false, check: false })?.endsWith(OFF));
+  assert.ok(refusal("refresh-token", { dryRun: false, check: false })?.endsWith(OFF));
+  assert.equal(refusal("publish", { dryRun: false, check: false }), `publish without --dry-run is off — ${OFF}`);
 });
 
 test("refusal: read commands and dry runs pass", () => {
@@ -29,6 +30,9 @@ test("refusal: read commands and dry runs pass", () => {
   assert.equal(refusal("refresh-token", { dryRun: false, check: true }), null);
   assert.equal(refusal("import", { dryRun: false, check: false }), null);
   assert.equal(refusal("series", { dryRun: false, check: false }), null);
+  for (const cmd of ["upload", "approve", "schedule", "unschedule", "pull"]) {
+    for (const flag of [false, true]) assert.equal(refusal(cmd, { dryRun: flag, check: flag }), null, `${cmd} ${flag}`);
+  }
 });
 
 test("zerno refuses a write command before reading the config", () => {
@@ -43,10 +47,10 @@ test("zerno refuses a write command before reading the config", () => {
   assert.equal(publish.status, 1);
   assert.equal(publish.stdout, "");
   assert.equal(publish.stderr, `zerno: ${refusal("publish", { dryRun: false, check: false })}\n`);
-  const schedule = run(["schedule", "019-x", "2026-12-12"]);
-  assert.equal(schedule.status, 1);
-  assert.equal(schedule.stdout, "");
-  assert.equal(schedule.stderr, `zerno: ${refusal("schedule", { dryRun: false, check: false })}\n`);
+  const created = run(["new", "x"]);
+  assert.equal(created.status, 1);
+  assert.equal(created.stdout, "");
+  assert.equal(created.stderr, `zerno: ${refusal("new", { dryRun: false, check: false })}\n`);
   const help = run(["publish", "--help"]);
   assert.equal(help.status, 0);
   assert.ok(help.stdout.startsWith("zerno publish <post> [--dry-run]"), help.stdout);
