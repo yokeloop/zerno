@@ -24,9 +24,20 @@ The agent never changes the artist's edits without the artist's word. Ratings an
 - Street, not a family album: at most one personal frame per post.
 - Captions are in English, no emoji.
 
+## Working folder
+
+The repository is cloned into `~/zerno`, the way dotfiles lives in `~/dotfiles`:
+
+```sh
+git clone git@github.com:yokeloop/zerno.git ~/zerno
+cd ~/zerno && pnpm install
+```
+
+An agent session for the photos is started in that folder and reads `CLAUDE.md` there.
+
 ## The tool
 
-The tool that prepares and publishes the posts is copied here from dotfiles (`tools/photo-post`, commit `6f3bede`) and is read-only for now.
+The tool that prepares and publishes the posts is copied here from dotfiles (`tools/photo-post`, commit `6f3bede`). It prepares posts and puts them into the queue; it does not publish them.
 
 Run it from the root of the repository:
 
@@ -41,13 +52,20 @@ Commands that work:
 - `queue` — approved and queued posts, locally and in the bucket;
 - `status [<post>]` — the table of posts or one post;
 - `check <post>` — frames, caption and post.json against Instagram's limits;
+- `upload <post>` — frames, `caption.txt` and `post.json` to the bucket, for a draft only;
+- `approve <post>` — draft → approved, needs a clean check and uploaded urls;
+- `schedule <post> <YYYY-MM-DD>` — approved → queued for that day at 16:20 Asia/Bangkok;
+- `unschedule <post>` — queued → approved;
+- `pull` — `post.json` from the bucket into the local folders where the bucket copy is newer;
 - `publish <post> --dry-run` — every check of a publish, no containers created;
 - `tick --dry-run` — the next post due and its checks, nothing written;
 - `refresh-token --check` — days left of the Instagram token.
 
-Commands that refuse with the read-only line and exit 1:
+`upload`, `approve`, `schedule` and `unschedule` write to the bucket, and the agent runs them only after the photographer's word, in the order of `CLAUDE.md`; `pull` is run when one of them answers `zerno pull first`.
 
-- `new`, `upload`, `preview`, `approve`, `schedule`, `unschedule`, `pull`;
+Commands that refuse with one line and exit 1:
+
+- `new`, `preview`;
 - `publish` and `tick` without `--dry-run`;
 - `refresh-token` without `--check`.
 
@@ -81,10 +99,10 @@ The variables: `ZERNO_CATALOG` (the catalog, `~/.local/share/omaraw/catalog.db`)
 
 `pnpm zerno series` makes posts of 10 frames from the frames the photographer picked in OmaRAW, in capture order, in four subcommands. `prepare` lists the picks, splits them into posts, exports a preview of each frame and writes `decisions.json` into the run folder `<post root>/_series/<YYYYMMDD-HHMM>/`. Between `prepare` and `build` the agent looks at the previews and writes into `decisions.json` a horizon angle, a 4:5 crop and an English caption per frame, and the name and slug of the series. `build` writes the horizon, the crop, grain and sharpening into the catalog after a snapshot of each frame, exports the final 1440×1800 frames and a contact sheet per post. The photographer's own crop, levelling, grain and sharpening are left as they were, and the build names those frames.
 
-Nothing is kept before the photographer's yes. After a no, `undo` returns every frame the build changed to its state before the build. After a yes, `keep` builds local draft folders `NNN-<slug>-NN` with the frames, `caption.txt` and `post.json`, and the file `series-<first>-<last>.json` with one publishing date per post; `upload`, `approve` and `schedule` stay refused. The variables: `ZERNO_CATALOG` (the catalog) and `PHOTO_POST_ROOT` (the post folders and the run folders). OmaRAW must be closed; flags, ratings and labels are never set.
+Nothing is kept before the photographer's yes. After a no, `undo` returns every frame the build changed to its state before the build. After a yes, `keep` builds local draft folders `NNN-<slug>-NN` with the frames, `caption.txt` and `post.json`, and the file `series-<first>-<last>.json` with one publishing date per post; `keep` uploads, approves and schedules nothing; the agent runs `upload`, `approve` and `schedule` per post after the photographer's word, with the dates of that file or the dates the photographer names. The variables: `ZERNO_CATALOG` (the catalog) and `PHOTO_POST_ROOT` (the post folders and the run folders). OmaRAW must be closed; flags, ratings and labels are never set.
 
 ## Status
 
-The project has just been set up. The series "Spectrum" is still published the old way, and nothing is published from here until it ends. The publishing code is here, read-only (see The tool); the processing rules move here as a separate task. The card import is here: `pnpm zerno import`. The post series command is here: `pnpm zerno series`.
+The project has just been set up. The series "Spectrum" is still published the old way, and nothing is published from here until it ends. zerno puts posts into the queue, and the dotfiles timer publishes them (see The tool); the rules for the agent are in `CLAUDE.md`. The card import is here: `pnpm zerno import`. The post series command is here: `pnpm zerno series`.
 
 Tasks live in yokeloop's YouTrack, project ZRN.
