@@ -26,12 +26,14 @@ Answer the photographer in the language they write in (Russian in, Russian out).
 - `cull` — sort the archive: propose candidates from frames nobody rated (`.claude/skills/cull/SKILL.md`).
 - `series` — posts from the picked frames (`.claude/skills/series/SKILL.md`).
 - `queue` — put kept posts into the publishing queue and check what is due (`.claude/skills/queue/SKILL.md`).
+- `journal` — `/journal`: record the result in `docs/journal.md`, commit and push (`.claude/skills/journal/SKILL.md`).
 - `omaraw` (global, from the OmaRAW package) — any other catalog work through the OmaRAW command line: albums, keywords, reading edits, exports. The calls zerno relies on: `docs/omaraw-calls.md`. What was learned the hard way: `docs/pipeline.md`.
 
 ## At the start of a session
 
 Read the state before proposing anything, with read-only commands:
 
+- the top entry of `docs/journal.md` — what the last session did and its `Next` line;
 - `pnpm zerno queue` and `pnpm zerno status` — what is queued, what is a draft;
 - `pnpm zerno refresh-token --check` — the laptop's copy of the token; the one that publishes lives on dirac and is refreshed there by the timer;
 - the catalog, read-only: `sqlite3 -readonly "file:$HOME/.local/share/omaraw/catalog.db?immutable=1" "select substr(captured_at,1,7), count(*), sum(rating>0), sum(flag=1) from assets where variant=0 group by 1"` — frames per month, rated, picked;

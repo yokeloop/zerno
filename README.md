@@ -103,4 +103,4 @@ Nothing is kept before the photographer's yes. After a no, `undo` returns every 
 
 ## Status
 
-The card import (`pnpm zerno import`), the post series (`pnpm zerno series`) and the queue commands work; the dotfiles timer publishes. The agent works here as a full Claude Code session: it changes this code, drives OmaRAW and the neural networks of the pool, and commits straight to `main`. Its rules and skills: `CLAUDE.md`, `.claude/skills/` (`import`, `cull`, `series`, `queue`); what was learned about OmaRAW: `docs/pipeline.md`.
+The card import (`pnpm zerno import`), the post series (`pnpm zerno series`) and the queue commands work; the dotfiles timer publishes. The agent works here as a full Claude Code session: it changes this code, drives OmaRAW and the neural networks of the pool, and commits straight to `main`. Its rules and skills: `CLAUDE.md`, `.claude/skills/` (`import`, `cull`, `series`, `queue`, `journal`); the record of the work: `docs/journal.md`; what was learned about OmaRAW: `docs/pipeline.md`.
