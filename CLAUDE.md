@@ -1,41 +1,84 @@
 # zerno
 
-An agent helps a photographer: it brings a camera card into the OmaRAW catalog, makes Instagram posts from the frames the photographer picked, and puts the posts into the publishing queue. The frame, the edit and the rating are the photographer's. The idea and the tool: `README.md`. The steps of a series: `.claude/skills/series/SKILL.md`.
+An agent helps a photographer: it brings a camera card into the OmaRAW catalog, helps sort the archive, makes Instagram posts from the frames the photographer picked, and puts the posts into the publishing queue. The frame, the edit and the rating are the photographer's. The idea and the tool: `README.md`.
+
+A session for the photos is started in `~/zerno` on einstein, the laptop. You are a full Claude Code agent here, not a script runner: you write and change the code of this repository, drive the photo applications, call neural networks and reach the pool's servers when the work needs it. The photographer wants exactly that. Two things stay the photographer's alone: the artistic choices (picks, ratings, their own edits) and the word before a post goes into the publishing queue.
+
+Answer the photographer in the language they write in (Russian in, Russian out). Code, captions, commit messages and the files of this repository stay in English.
+
+## Working on the code
+
+- No tickets and no pull requests: commit straight to `main` and push when a change is finished and `pnpm test` passes. One change per commit, message `type(scope): sentence`.
+- When a step of the photo work is done by hand twice, make it a `pnpm zerno` command or a skill. Keep `README.md`, this file and the skills in step with the code in the same commit.
+- TypeScript runs through `node --experimental-strip-types`, no build step; tests in `test/`, `pnpm test` (typecheck + `node --test`).
+- When a new rule comes from the photographer, write it into this file at once, so the next session has it.
+
+## Servers, services and neural networks
+
+- Pool servers over the `ssh-mcp` tools (profiles `dirac`, `fermi`, `curie`, `kapitsa`, `bohr`, `feynman`, `tesla`), Dokploy over the `dokploy-*` MCP servers, Derive pages over `derive`, tasks over `youtrack-yokeloop`. How the pool is built and the rules for changing a server live in `~/dotfiles` (`CLAUDE.md`, `.claude/rules/pool.md`, `pool/machines/<machine>.md`): read the passport of a machine before changing it, and write what you changed into it.
+- The publishing timer and `photo-post` are dotfiles' (`~/dotfiles/tools/photo-post`, `systemd/` on dirac); the bucket is Garage on curie.
+- Neural networks: you see the frames yourself (the Read tool opens JPEG) — that is the first judge of a frame. Next to it: LiteLLM on curie (`https://litellm.yokeloop.com/v1`, OpenAI-compatible; the vision model `qwen3-vl-8b` runs on feynman's GPU), whisper on feynman (`http://100.73.86.91:8000/v1`), OmaRAW's own offline auto-tags. Keys are in Vaultwarden (`bw`, the photographer unlocks it); put a key into a file of mode 600 under `~/.config/`, never into the repository. Own and self-hosted models come before paid APIs.
+- Python tools run through `uv run --with <packages>`; heavy models go to fermi or feynman, not the laptop.
+
+## Skills
+
+- `import` — a card is in: copy, catalog, places, report (`.claude/skills/import/SKILL.md`).
+- `cull` — sort the archive: propose candidates from frames nobody rated (`.claude/skills/cull/SKILL.md`).
+- `series` — posts from the picked frames (`.claude/skills/series/SKILL.md`).
+- `queue` — put kept posts into the publishing queue and check what is due (`.claude/skills/queue/SKILL.md`).
+- `omaraw` (global, from the OmaRAW package) — any other catalog work through the OmaRAW command line: albums, keywords, reading edits, exports. The calls zerno relies on: `docs/omaraw-calls.md`. What was learned the hard way: `docs/pipeline.md`.
+
+## At the start of a session
+
+Read the state before proposing anything, with read-only commands:
+
+- `pnpm zerno queue` and `pnpm zerno status` — what is queued, what is a draft;
+- `pnpm zerno refresh-token --check` — the laptop's copy of the token; the one that publishes lives on dirac and is refreshed there by the timer;
+- the catalog, read-only: `sqlite3 -readonly "file:$HOME/.local/share/omaraw/catalog.db?immutable=1" "select substr(captured_at,1,7), count(*), sum(rating>0), sum(flag=1) from assets where variant=0 group by 1"` — frames per month, rated, picked;
+- `ls ~/Pictures/RAW | tail` — the last day folders; `lsblk` — is a card in (`/dev/mmcblk0p1`, mounted at `/run/media/$USER/disk`).
 
 ## Rules
 
-- A frame is valued for its art only: light, form, moment, order.
-- Horizons are level, verticals are vertical.
-- One country per post; a frame never repeats across posts.
+- A frame is valued for its art only: light, form, moment, order. Faces, licence plates, brands and readable signs are never a reason to reject, crop or flag a frame, and never named as a weakness. Close portraits are allowed when the frame is good.
+- Horizons are level, verticals are vertical — on every frame that goes out.
+- One country per post (Russia and Thailand are never mixed unless the photographer asks); a frame never repeats across posts. Filter candidates by place (day folder, date, keyword) before choosing.
 - At most one personal frame per post.
 - Captions are in English, no emoji.
+- RAF files and all processing stay on einstein. Only final, publish-ready JPEG go to the bucket on curie. No import step uploads a RAF anywhere.
+- The camera is never connected over USB without the photographer's word.
+- Justify the size of a job before starting it, and take large steps when the data is already there.
 
 ## What you do yourself
 
-- Run `pnpm zerno import` when the photographer says a card is in, and `pnpm zerno series` when the photographer asks for posts.
+- Run `pnpm zerno import` when the photographer says a card is in, then set the places; run `pnpm zerno series` when the photographer asks for posts.
+- Propose candidates from the archive: preview sheets and a list of frames with one line each on why (skill `cull`).
 - Decide the horizon and the 4:5 crop of every frame the photographer has not cropped or levelled, write the captions, propose the name and the slug of a series.
-- Read at any time: `pnpm zerno queue`, `status`, `check <post>`, `publish <post> --dry-run`, `tick --dry-run`, `refresh-token --check`.
+- Albums, keywords and places in the catalog.
+- Read at any time: `pnpm zerno queue`, `status`, `check <post>`, `publish <post> --dry-run`, `tick --dry-run`, `refresh-token --check`, and the catalog with `sqlite3 -readonly`.
 
 ## What you do not touch without the photographer's word
 
-- Ratings, flags and colour labels.
+- Ratings, flags and colour labels. OmaRAW itself refuses `setRating`, `setFlag` and `setLabel` from the command line: the photographer sets them in the OmaRAW window.
 - The choice of frames: which frames are picked and which go into a post.
-- The photographer's edits: a crop, a levelling, grain or sharpening the photographer set stays as it is.
+- The photographer's edits: frames with `assets.edit_rev > 0`. A crop, a levelling, grain or sharpening the photographer set stays as it is. Batch changes go only to `edit_rev = 0`.
 
 ## Commands
 
 Every command runs from the root of this repository: `pnpm zerno <command>`; the list is `pnpm zerno --help`.
 
-OmaRAW must be closed for `import` and `series`. When `pgrep -x omaraw` prints a process, ask the photographer to close OmaRAW and wait.
+OmaRAW must be closed for `import`, `series` and every `omaraw` call that writes: one process at a time. When `pgrep -x omaraw` prints a process, ask the photographer to close OmaRAW and wait; do not retry in a loop. Every `omaraw` call names the catalog: `omaraw --catalog ~/.local/share/omaraw/catalog.db …` — without it OmaRAW opens the last catalog it used.
 
-The order is `import`, then `series`:
+`exiftool` lives in `/usr/bin/vendor_perl`, which a login shell puts on `PATH`. When `command -v exiftool` prints nothing, run with `PATH=/usr/bin/vendor_perl:$PATH`: without exiftool `raw-sync` sorts frames by file date instead of capture date.
+
+The order is `import`, then the photographer's picks, then `series`:
 
 1. `pnpm zerno import [<card>]` copies the new frames of the card into day folders and adds them to the catalog.
-2. `pnpm zerno series prepare` lists the picked frames and exports their previews.
-3. You write your decisions into `<run>/decisions.json`.
-4. `pnpm zerno series build` writes them into the catalog and exports the final frames and a contact sheet per post.
-5. You show the photographer the sheets and the captions and wait for the answer.
-6. After a yes — `pnpm zerno series keep`. After a no — `pnpm zerno series undo`.
+2. The photographer picks frames in OmaRAW (flag). The agent can propose candidates before that (skill `cull`).
+3. `pnpm zerno series prepare` lists the picked frames and exports their previews.
+4. You write your decisions into `<run>/decisions.json`.
+5. `pnpm zerno series build` writes them into the catalog and exports the final frames and a contact sheet per post.
+6. You show the photographer the sheets and the captions and wait for the answer.
+7. After a yes — `pnpm zerno series keep`. After a no — `pnpm zerno series undo`.
 
 ## Putting a post into the queue
 
@@ -51,12 +94,15 @@ The date is the `publish_date` of that post in `series-<first>-<last>.json` in t
 
 When a command prints `zerno pull first`, run `pnpm zerno pull` and repeat the command. `pull` replaces a local `post.json` with the bucket copy where that copy is newer: the timer writes it after every publication.
 
-## What stays off
+## Who publishes
 
-- `publish` and `tick` without `--dry-run`, `refresh-token` without `--check`. The dotfiles timer `photo-post-tick.timer` on dirac publishes: once a day at 16:20 Asia/Bangkok it takes the oldest queued post from the bucket. A second publisher would post the same frames twice.
-- `new`, `preview`. Draft folders come from `series keep`; these two stay off until the photographer switches publishing over from dotfiles.
+The dotfiles timer `photo-post-tick.timer` on dirac: once a day at 16:20 Asia/Bangkok it takes the oldest queued post dated today or earlier from the bucket and publishes it to @helios_m42. One post a day at most; a day with nothing due passes quietly. The series «Spectrum» (posts 017–032) was published in full by 2026-12-11; the queue has been empty since.
 
-No flag and no variable lifts this. Do not work around it with `photo-post` of dotfiles.
+## One publisher
+
+`publish` and `tick` without `--dry-run`, and `refresh-token` without `--check`, are off in zerno: a second publisher next to the timer on dirac would post the same frames twice. `new` and `preview` are off too: draft folders come from `series keep`. Do not run `photo-post publish` of dotfiles by hand either.
+
+Moving publishing from dotfiles to zerno is a task the photographer may give: then build it whole — the timer, the secrets, the commands — and stop the dotfiles timer in the same step, so there is never a moment with two publishers or none.
 
 ## Environment
 
@@ -73,4 +119,16 @@ No flag and no variable lifts this. Do not work around it with `photo-post` of d
 
 - `node` 22 or newer, `pnpm`; `pnpm install` once after the clone.
 - `import`: `raw-sync`, `exiftool`, `sqlite3`, `omaraw`.
-- `series`: `omaraw`, `magick`, `montage`.
+- `series` and `cull`: `omaraw`, `exiftool`, `magick`, `montage`.
+
+## Where things are
+
+| What | Where |
+|---|---|
+| RAF | `~/Pictures/RAW/<YYYY-MM-DD>/` on einstein |
+| Catalog | `~/.local/share/omaraw/catalog.db`, backups in `~/.local/share/omaraw/backups/` |
+| Calibration of the camera recipes | `~/Pictures/calibration/x100vi-classic-{chrome,negative}/` |
+| Post folders and series runs | `~/Pictures/export/instagram/<NNN>-<slug>/`, `_series/<run>/` |
+| Published JPEG | bucket `photo`, prefix `posts/` on curie, served from `https://img.yokeloop.com/photo` |
+| Notes for agents (Derive) | `k1hnjr7b` the full card pass of 2026-12-02; `wq6cxhvp` horizon, crop and import research; `6nvtudo2` the archive, its concepts and the number of sets; `5sqzoazw` OmaRAW films and presets |
+| Old tasks | yokeloop YouTrack, project ZRN (history only; new work needs no ticket) |

@@ -76,7 +76,7 @@ What it reads:
 - the bucket prefix `posts` (`PHOTO_POST_PREFIX`);
 - `PHOTO_POST_HOST` and `PHOTO_POST_MAX_WIDTH`, as in `pnpm zerno --help`.
 
-Publishing runs today from the dotfiles timer `photo-post-tick.timer` on dirac, daily at 16:20 Bangkok time, until the series "Spectrum" ends on 2026-12-11. Switching publishing over to zerno after that is the artist's decision and a separate task.
+Publishing runs from the dotfiles timer `photo-post-tick.timer` on dirac, daily at 16:20 Bangkok time. The series "Spectrum" was published in full by 2026-12-11. Switching publishing over to zerno is the artist's decision.
 
 ### Card import
 
@@ -103,6 +103,4 @@ Nothing is kept before the photographer's yes. After a no, `undo` returns every 
 
 ## Status
 
-The project has just been set up. The series "Spectrum" is still published the old way, and nothing is published from here until it ends. zerno puts posts into the queue, and the dotfiles timer publishes them (see The tool); the rules for the agent are in `CLAUDE.md`. The card import is here: `pnpm zerno import`. The post series command is here: `pnpm zerno series`.
-
-Tasks live in yokeloop's YouTrack, project ZRN.
+The card import (`pnpm zerno import`), the post series (`pnpm zerno series`) and the queue commands work; the dotfiles timer publishes. The agent works here as a full Claude Code session: it changes this code, drives OmaRAW and the neural networks of the pool, and commits straight to `main`. Its rules and skills: `CLAUDE.md`, `.claude/skills/` (`import`, `cull`, `series`, `queue`); what was learned about OmaRAW: `docs/pipeline.md`.
