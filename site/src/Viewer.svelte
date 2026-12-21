@@ -1,5 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { cubicOut } from "svelte/easing";
+  import { fade, scale } from "svelte/transition";
+  import { motion } from "./lib/motion";
   import { decide } from "./lib/api.svelte";
   import { aspect } from "./lib/look";
   import Pic from "./lib/Pic.svelte";
@@ -93,7 +96,7 @@
   }
 </script>
 
-<div class="view">
+<div class="view" in:scale={{ start: 0.94, duration: motion(220), easing: cubicOut }} out:fade={{ duration: motion(160) }}>
   <div class="top">
     <span>{k + 1} / {list.length}</span>
     <span>{frame.captured.replace("T", " ").slice(0, 16)}{frame.place ? ` · ${frame.place}` : ""}</span>

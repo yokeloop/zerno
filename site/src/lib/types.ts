@@ -50,3 +50,18 @@ export interface Version {
   at: string;
   edit: Edit;
 }
+
+export interface AgentItem {
+  id: number;
+  at: string;
+  done: string | null;
+  file: string;
+  v: string;
+  sel: string;
+  rv: string | null;
+}
+
+export interface AgentStatus {
+  waiting: AgentItem[];
+  done: AgentItem[];
+}

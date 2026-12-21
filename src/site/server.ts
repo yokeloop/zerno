@@ -115,7 +115,7 @@ export function createSite(opts: SiteOptions): { server: Server; store: Store } 
         return;
       }
     }
-    if (m === "GET" && (path === "/" || /^\/(s|albums|queue|library)(\/|$)/.test(path))) {
+    if (m === "GET" && (path === "/" || /^\/(s|albums|queue|agent|library)(\/|$)/.test(path))) {
       const index = join(dist, "index.html");
       if (!existsSync(index)) return send(res, 503, { error: "the page is not built: pnpm site:build" });
       res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
@@ -175,6 +175,7 @@ export function createSite(opts: SiteOptions): { server: Server; store: Store } 
       return send(res, 200, []);
     }
 
+    if (m === "GET" && path === "/api/agent-status") return send(res, 200, store.agentStatus());
     const hi = path.match(/^\/api\/history\/(\d+)$/);
     if (m === "GET" && hi) return send(res, 200, store.history(Number(hi[1])));
 

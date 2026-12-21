@@ -1,50 +1,78 @@
 <script lang="ts">
-  // Routes: / the selections, /s/<slug> a selection, ?f=<id> a frame on top of it,
-  // ?f=<id>&edit=1 the editor. History works with the phone's back gesture.
+  // grain's shell. Routes: / the library, /s/<slug> a selection, /albums, /queue, /agent;
+  // ?f=<id> a frame on top of a selection, &edit=1 the editor. The phone has tabs at the
+  // bottom, the desktop a sidebar; the frame and the editor open over both. History works
+  // with the phone's back gesture.
   import { onMount } from "svelte";
-  import { net, selection, selections } from "./lib/api.svelte";
-  import type { Frame, Summary } from "./lib/types";
-  import Grid from "./Grid.svelte";
-  import Viewer from "./Viewer.svelte";
+  import { get, net, selection, selections } from "./lib/api.svelte";
+  import Splash from "./lib/Splash.svelte";
+  import type { AgentStatus, Frame, Summary } from "./lib/types";
+  import Agent from "./Agent.svelte";
   import Editor from "./Editor.svelte";
+  import Grid from "./Grid.svelte";
+  import Posts from "./Posts.svelte";
+  import Viewer from "./Viewer.svelte";
+  import Mark from "./ui/Mark.svelte";
   import SelectionCard from "./ui/SelectionCard.svelte";
+  import Sidebar from "./ui/Sidebar.svelte";
+  import TabBar from "./ui/TabBar.svelte";
   import TopBar from "./ui/TopBar.svelte";
 
   let path = $state(location.pathname + location.search);
   let list = $state<Summary[] | null>(null);
   let sel = $state<{ summary: Summary; frames: Frame[] } | null>(null);
+  let status = $state<AgentStatus | null>(null);
   let error = $state("");
   let filter = $state("all");
+  let wide = $state(innerWidth >= 900);
+  let syncedAt = $state<Date | null>(null);
+  let now = $state(Date.now());
 
   const url = $derived(new URL(path, location.origin));
   const slug = $derived(url.pathname.match(/^\/s\/([a-z0-9-]+)/)?.[1] ?? null);
+  const screen = $derived(slug ? "selection" : url.pathname === "/albums" ? "albums" : url.pathname === "/queue" ? "queue" : url.pathname === "/agent" ? "agent" : "library");
   const fid = $derived(Number(url.searchParams.get("f")) || null);
   const editing = $derived(url.searchParams.get("edit") === "1");
 
   export function go(to: string, replace = false) {
+    if (to === path) return;
     if (replace) history.replaceState(null, "", to);
     else history.pushState(null, "", to);
     path = to;
+    if (!to.includes("?")) scrollTo(0, 0);
   }
 
-  async function load() {
-    error = "";
+  async function loadList() {
     try {
-      if (slug) {
-        if (sel?.summary.slug !== slug) sel = await selection(slug);
-      } else {
-        sel = null;
-        list = await selections();
-      }
+      list = await selections();
+      syncedAt = new Date();
+      error = "";
+    } catch (e) {
+      if (!list) error = (e as Error).message;
+    }
+  }
+  async function loadStatus() {
+    status = await get<AgentStatus>("/api/agent-status").catch(() => status);
+  }
+  async function loadSel() {
+    if (!slug) return;
+    if (sel?.summary.slug !== slug) sel = null;
+    try {
+      sel = await selection(slug);
+      syncedAt = new Date();
     } catch (e) {
       error = (e as Error).message;
     }
   }
 
-  // reload when the route changes to another selection or back home
   $effect(() => {
     slug;
-    load();
+    loadSel();
+  });
+  $effect(() => {
+    screen;
+    loadList();
+    loadStatus();
   });
 
   // the agent's render of an edit arrives later: look again while edits wait
@@ -53,18 +81,27 @@
     const t = setInterval(async () => {
       if (!slug) return;
       const fresh = await selection(slug).catch(() => null);
-      if (fresh && sel) for (const f of fresh.frames) {
-        const old = sel.frames.find((x) => x.id === f.id);
-        if (old && (old.rv !== f.rv || old.edit_state !== f.edit_state)) Object.assign(old, { rv: f.rv, edit_state: f.edit_state, edit: f.edit });
-      }
+      if (fresh && sel)
+        for (const f of fresh.frames) {
+          const old = sel.frames.find((x) => x.id === f.id);
+          if (old && (old.rv !== f.rv || old.edit_state !== f.edit_state)) Object.assign(old, { rv: f.rv, edit_state: f.edit_state, edit: f.edit });
+        }
+      loadStatus();
     }, 15000);
     return () => clearInterval(t);
   });
 
   onMount(() => {
     const pop = () => (path = location.pathname + location.search);
+    const resize = () => (wide = innerWidth >= 900);
+    const tick = setInterval(() => (now = Date.now()), 30000);
     addEventListener("popstate", pop);
-    return () => removeEventListener("popstate", pop);
+    addEventListener("resize", resize);
+    return () => {
+      removeEventListener("popstate", pop);
+      removeEventListener("resize", resize);
+      clearInterval(tick);
+    };
   });
 
   const shown = $derived(
@@ -74,46 +111,115 @@
         )
       : [],
   );
-  const current = $derived(sel && fid ? sel.frames.find((f) => f.id === fid) ?? null : null);
+  const current = $derived(sel && fid ? (sel.frames.find((f) => f.id === fid) ?? null) : null);
+  const waiting = $derived(status?.waiting.length ?? 0);
+  const synced = $derived.by(() => {
+    if (!syncedAt) return "not yet";
+    const m = Math.floor((now - syncedAt.getTime()) / 60000);
+    return m < 1 ? "just now" : `${m} min ago`;
+  });
+  const TABS = [
+    { key: "library", label: "Library", icon: "library" },
+    { key: "albums", label: "Albums", icon: "albums" },
+    { key: "queue", label: "Queue", icon: "queue" },
+    { key: "agent", label: "Agent", icon: "agent" },
+  ] as const;
 </script>
 
-{#if error}
-  <div class="empty">{error} <button onclick={load}>retry</button></div>
-{:else if slug && sel}
-  <Grid {sel} {shown} bind:filter open={(f) => go(`/s/${slug}?f=${f.id}`)} home={() => go("/")} />
-  {#if current && !editing}
-    <Viewer frame={current} list={shown} move={(f) => go(`/s/${slug}?f=${f.id}`, true)} close={() => go(`/s/${slug}`)} edit={() => go(`/s/${slug}?f=${current.id}&edit=1`)} />
+{#if !list && !error}<Splash note="Selections from the site" />{/if}
+
+<div class={["shell", wide && "wide"]}>
+  {#if wide}
+    <Sidebar list={list ?? []} here={url.pathname} {waiting} {synced} offline={net.offline} {go} />
   {/if}
-  {#if current && editing}
-    {#key current.id}
-      <Editor frame={current} done={() => go(`/s/${slug}?f=${current.id}`, true)} />
-    {/key}
-  {/if}
-{:else if !slug && list}
-  <TopBar title="Library" sub="Selections the agent made for you" />
-  <main>
-    {#if list.length}
-      <div class="sels">
-        {#each list as s (s.slug)}
-          <SelectionCard {s} covers={(s.covers ?? []).map((c) => `/img/${c.id}-s.jpg?v=${c.v}`)} onclick={() => go(`/s/${s.slug}`)} />
-        {/each}
+  <div class="content">
+    {#if error && !list}
+      <div class="fail">
+        <Mark size={56} />
+        <b>The site does not answer</b>
+        <p>{error}. grain lives on the tailnet: is Tailscale on on this device?</p>
+        <button onclick={() => ((error = ""), loadList())}>Try again</button>
       </div>
-    {:else}
-      <div class="empty">Nothing here yet. Ask the agent for a selection.</div>
+    {:else if screen === "selection"}
+      {#if sel}
+        <Grid {sel} {shown} bind:filter open={(f) => go(`/s/${slug}?f=${f.id}`)} home={() => go("/")} />
+      {:else}
+        <TopBar title="…" back={() => go("/")} />
+        <div class="skeleton">{#each Array(18) as _}<div></div>{/each}</div>
+      {/if}
+    {:else if screen === "agent"}
+      <TopBar title="Agent" sub="Edits carried into the RAF" large={!wide} />
+      <Agent {status} {go} />
+    {:else if screen === "albums" || screen === "queue"}
+      <TopBar title={screen === "albums" ? "Albums" : "Queue"} large={!wide} />
+      <Posts kind={screen} />
+    {:else if list}
+      <TopBar title="Library" large={!wide}>
+        {#snippet lead()}{#if !wide}<Mark size={28} />{/if}{/snippet}
+      </TopBar>
+      {#if !wide}
+        <button class="strip" onclick={() => go("/agent")}>
+          <span class="dot" style:background={net.offline ? "var(--rej)" : waiting ? "var(--acc)" : "var(--pick)"}></span>
+          <span class="t">{net.offline ? `Offline — ${net.waiting} changes wait here` : waiting ? `${waiting} ${waiting === 1 ? "edit waits" : "edits wait"} for the agent` : "Nothing waits for the agent"}</span>
+          <span class="muted">synced {synced}</span>
+        </button>
+      {/if}
+      <main class="lib">
+        {#if list.length}
+          <div class="sels">
+            {#each list as s (s.slug)}
+              <SelectionCard {s} covers={(s.covers ?? []).map((c) => `/img/${c.id}-s.jpg?v=${c.v}`)} onclick={() => go(`/s/${s.slug}`)} />
+            {/each}
+          </div>
+        {:else}
+          <div class="fail">
+            <div style="opacity: .45"><Mark size={72} /></div>
+            <b>No selections yet</b>
+            <p>Ask the agent in the terminal for a day, a trip or a theme — «отбери граффити за всё время» — and it appears here.</p>
+          </div>
+        {/if}
+      </main>
     {/if}
-  </main>
+  </div>
+  {#if !wide && !current}
+    <TabBar tabs={[...TABS]} value={screen === "selection" ? "library" : screen} onpick={(k) => go(k === "library" ? "/" : `/${k}`)} badge={{ agent: waiting }} />
+  {/if}
+</div>
+
+{#if current && !editing}
+  <Viewer frame={current} list={shown} move={(f) => go(`/s/${slug}?f=${f.id}`, true)} close={() => go(`/s/${slug}`)} edit={() => go(`/s/${slug}?f=${current.id}&edit=1`)} />
+{/if}
+{#if current && editing}
+  {#key current.id}
+    <Editor frame={current} done={() => go(`/s/${slug}?f=${current.id}`, true)} />
+  {/key}
 {/if}
 
-{#if net.waiting && net.offline}
-  <div class="net">offline — {net.waiting} waiting, will send</div>
+{#if net.offline && net.waiting && !wide}
+  <div class="net">Offline — {net.waiting} {net.waiting === 1 ? "change waits" : "changes wait"}, sent when the site answers</div>
 {:else if net.error}
   <button class="net err" onclick={() => (net.error = "")}>{net.error}</button>
 {/if}
 
 <style>
-  main { padding: 12px; }
+  .shell { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; }
+  .shell.wide { display: grid; grid-template-columns: 248px minmax(0, 1fr); height: 100vh; height: 100dvh; }
+  .content { flex: 1; min-width: 0; }
+  .wide .content { overflow: auto; }
+  .lib { padding: 4px 12px 24px; }
   .sels { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); max-width: 1200px; margin: 0 auto; }
-  .empty { color: var(--dim); text-align: center; padding: 40px 0; }
-  .net { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 96px); transform: translateX(-50%); background: #333; padding: 6px 12px; border-radius: 14px; font-size: 13px; z-index: 50; border: 0; }
+  .strip { display: flex; align-items: center; gap: 10px; margin: 0 12px 12px; padding: 10px 12px; border-radius: 12px; background: var(--panel); border: 0; width: calc(100% - 24px); text-align: left; font-size: 13px; }
+  .strip .t { flex: 1; }
+  .strip .muted { font-size: 12px; }
+  .dot { width: 8px; height: 8px; border-radius: 4px; flex: none; }
+  .skeleton { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 4px; padding: 54px 10px; }
+  .skeleton div { aspect-ratio: 4 / 5; border-radius: 4px; background: linear-gradient(90deg, #161616, #202020, #161616); background-size: 400px 100%; animation: sh 1.4s linear infinite; }
+  @keyframes sh { from { background-position: -200px 0; } to { background-position: 200px 0; } }
+  @media (prefers-reduced-motion: reduce) { .skeleton div { animation: none; } }
+  .fail { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 14px; padding: 90px 36px; max-width: 460px; margin: 0 auto; }
+  .fail b { font-size: 19px; font-weight: 600; }
+  .fail p { font-size: 14px; color: var(--dim); line-height: 1.5; margin: 0; }
+  .fail button { height: 44px; padding: 0 18px; border-radius: 10px; border: 0; background: var(--acc); color: var(--on-acc); font-weight: 600; }
+  .net { position: fixed; left: 12px; right: 12px; bottom: calc(env(safe-area-inset-bottom) + 72px); background: var(--raised); padding: 10px 14px; border-radius: 12px; font-size: 13px; z-index: 50; border: 0; text-align: left; }
   .net.err { background: var(--rej); color: #000; }
 </style>

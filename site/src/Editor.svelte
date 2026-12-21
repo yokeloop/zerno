@@ -6,6 +6,9 @@
   // Every finished gesture is a step: it goes to the site at once and the agent renders
   // the frame from the RAF when asked to.
   import { onMount, untrack } from "svelte";
+  import { cubicOut } from "svelte/easing";
+  import { fade, fly } from "svelte/transition";
+  import { motion } from "./lib/motion";
   import { CONTROLS, describe, lookName, normalize, NO_EDIT, SECTIONS, show, type Control, type Edit, type Tone } from "../../src/site/edit";
   import { history, saveEdit } from "./lib/api.svelte";
   import Cropper from "./lib/Cropper.svelte";
@@ -296,7 +299,7 @@
   {#if !steps.length}<div class="muted small">No steps yet.</div>{/if}
 {/snippet}
 
-<div class={["ed", wide ? "wide" : "phone"]}>
+<div class={["ed", wide ? "wide" : "phone"]} in:fade={{ duration: motion(180) }}>
   {#if wide}
     <aside class="left">
       <Segmented options={[{ key: "presets", label: "Presets" }, { key: "history", label: "History" }]} bind:value={leftTab} />
@@ -355,7 +358,7 @@
       <button class="txt done" onclick={done}>Done</button>
     </div>
     <div class="frame">{@render picture()}</div>
-    <div class="tools">
+    <div class="tools" in:fly={{ y: 80, duration: motion(240), easing: cubicOut }}>
       {#if tool === "light" || tool === "color" || tool === "effects"}
         <div class="chips">
           {#each CONTROLS.filter((x) => x.section === tool) as x (x.key)}

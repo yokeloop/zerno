@@ -339,3 +339,16 @@ test("store: going back to a rendered version needs no new render", () => {
   assert.equal(s.selections()[0].covers?.[0].id, 8);
   s.close();
 });
+
+test("store: the agent's screen lists the edits that wait and the ones rendered", () => {
+  const dir = mkdtempSync(join(tmpdir(), "zerno-agent-"));
+  const s = new Store(join(dir, "site.db"));
+  s.putSelection({ slug: "a", title: "A", note: "", frames: [frame(1), frame(2)] }, NOW);
+  const one = s.saveEdit(1, { ...NO_EDIT, exposure: 0.2 }, "t1");
+  s.saveEdit(2, { ...NO_EDIT, contrast: 10 }, "t2");
+  s.markApplied(1, one.at, "rv9", "t3");
+  const st = s.agentStatus();
+  assert.deepEqual(st.waiting.map((x) => x.id), [2]);
+  assert.deepEqual(st.done.map((x) => [x.id, x.rv, x.sel]), [[1, "rv9", "a"]]);
+  s.close();
+});

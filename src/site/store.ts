@@ -108,6 +108,16 @@ export function trackPoints(body: unknown): TrackPoint[] {
     .map((m: any) => ({ tst: m.tst, lat: m.lat, lon: m.lon, acc: typeof m.acc === "number" ? m.acc : null, alt: typeof m.alt === "number" ? m.alt : null }));
 }
 
+export interface AgentItem {
+  id: number;
+  at: string;
+  done: string | null;
+  file: string;
+  v: string;
+  sel: string;
+  rv: string | null;
+}
+
 export interface EditRow {
   id: number;
   edit: Edit;
@@ -256,6 +266,19 @@ export class Store {
     }
     const st = (this.db.prepare("SELECT state FROM edits WHERE id = ?").get(id) as { state: "pending" | "applied" }).state;
     return { id, edit: e, at: now, state: st };
+  }
+
+  /** What the agent has to do and did lately, for the page's Agent screen. */
+  agentStatus(): { waiting: AgentItem[]; done: AgentItem[] } {
+    const q = (state: string, order: string, limit: number) =>
+      this.db
+        .prepare(
+          `SELECT e.id, e.at, e.applied_at AS done, f.file, f.v, f.sel, r.rv FROM edits e
+           JOIN frames f ON f.id = e.id AND f.pos = (SELECT MIN(pos) FROM frames WHERE id = e.id AND sel = f.sel)
+           LEFT JOIN renders r ON r.id = e.id WHERE e.state = ? GROUP BY e.id ORDER BY ${order} LIMIT ?`,
+        )
+        .all(state, limit) as unknown as AgentItem[];
+    return { waiting: q("pending", "e.at", 200), done: q("applied", "e.applied_at DESC", 30) };
   }
 
   /** The steps of a frame's edit, newest first, and the versions rendered from the RAF, newest first. */

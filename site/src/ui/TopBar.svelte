@@ -1,11 +1,11 @@
 <script lang="ts">
   // TopBar: back on the left, the title in the middle, actions on the right.
   import type { Snippet } from "svelte";
-  let { title, sub = "", back, actions }: { title: string; sub?: string; back?: () => void; actions?: Snippet } = $props();
+  let { title, sub = "", back, actions, lead, large = false }: { title: string; sub?: string; back?: () => void; actions?: Snippet; lead?: Snippet; large?: boolean } = $props();
 </script>
 
-<header class="tb">
-  <div class="side">{#if back}<button class="back" onclick={back} aria-label="Back">‹</button>{/if}</div>
+<header class={["tb", large && "large"]}>
+  <div class="side">{#if back}<button class="back" onclick={back} aria-label="Back">‹</button>{:else if lead}{@render lead()}{/if}</div>
   <div class="t"><b>{title}</b>{#if sub}<span>{sub}</span>{/if}</div>
   <div class="side r">{#if actions}{@render actions()}{/if}</div>
 </header>
@@ -17,5 +17,8 @@
   .t span { display: block; font-size: 12px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .side { display: flex; align-items: center; gap: 4px; }
   .side.r { justify-content: flex-end; }
+  .large { grid-template-columns: auto 1fr auto; padding: calc(env(safe-area-inset-top) + 14px) 16px 10px; border-bottom: 0; }
+  .large .t { text-align: left; }
+  .large .t b { font-size: 26px; letter-spacing: -0.02em; }
   .back { background: none; border: 0; font-size: 28px; line-height: 1; padding: 4px 12px; }
 </style>
