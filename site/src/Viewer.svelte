@@ -3,6 +3,7 @@
   import { decide } from "./lib/api.svelte";
   import { aspect } from "./lib/look";
   import Pic from "./lib/Pic.svelte";
+  import Compare from "./lib/Compare.svelte";
   import type { Frame } from "./lib/types";
 
   let { frame, list, move, close, edit }: { frame: Frame; list: Frame[]; move: (f: Frame) => void; close: () => void; edit: () => void } = $props();
@@ -11,6 +12,7 @@
   let stageH = $state(0);
   let toast = $state("");
   let holding = $state(false);
+  let comparing = $state(false);
 
   const k = $derived(list.indexOf(frame));
   const ratio = $derived(aspect(frame, frame.edit));
@@ -21,6 +23,10 @@
     toast = t;
     setTimeout(() => (toast = ""), 1600);
   }
+  $effect(() => {
+    frame.id;
+    comparing = false;
+  });
   function step(d: number) {
     const g = list[k + d];
     if (g) move(g);
@@ -68,11 +74,13 @@
   let t0: { x: number; y: number; at: number } | null = null;
   let holdTimer: ReturnType<typeof setTimeout> | undefined;
   function down(e: PointerEvent) {
+    if (comparing) return;
     t0 = { x: e.clientX, y: e.clientY, at: Date.now() };
     if (rendered) holdTimer = setTimeout(() => (holding = true), 350);
   }
   function up(e: PointerEvent) {
     clearTimeout(holdTimer);
+    if (comparing) return;
     if (holding) return void (holding = false);
     if (!t0) return;
     const dx = e.clientX - t0.x, dy = e.clientY - t0.y;
@@ -92,7 +100,9 @@
     {#if width}
       <div class="pic" style:width="{width}px">
         {#key frame.id}
-          {#if holding}
+          {#if comparing && rendered}
+            <Compare {frame} />
+          {:else if holding}
             <img class="cam" src="/img/{frame.id}-m.jpg?v={frame.v}" alt="" draggable="false" />
           {:else}
             <Pic {frame} eager />
@@ -107,7 +117,9 @@
   <div class="info">
     {#if frame.note}<span class="why">{frame.note}</span> · {/if}{frame.file} · #{frame.id}{frame.group !== null ? ` · near-duplicates ≈${frame.group}` : ""}
     {#if frame.edit_state === "pending"}<div class="wait">Edit sent: the agent renders it from the RAF. Until then you see it drawn over the camera copy.</div>{/if}
-    {#if rendered}<div class="dim">Rendered from the RAF. Hold the picture to see the camera copy.</div>{/if}
+    {#if rendered}
+      <div class="dim">Rendered from the RAF. <button class="link" onclick={() => (comparing = !comparing)}>{comparing ? "Close compare" : "Compare with the camera ⇆"}</button></div>
+    {/if}
   </div>
   <div class="bar">
     <button class={["rej", (frame.flag === -1) && "on"]} onclick={() => set({ flag: frame.flag === -1 ? 0 : -1 })}>✕</button>
@@ -137,6 +149,7 @@
   .why { color: var(--fg); }
   .wait { color: var(--star); margin-top: 3px; }
   .dim { margin-top: 3px; }
+  .link { background: none; border: 0; color: var(--acc); padding: 0; font-size: 13px; }
   .bar { display: grid; grid-template-columns: 56px 1fr auto 56px; align-items: center; gap: 8px; padding: 10px 12px calc(env(safe-area-inset-bottom) + 12px); }
   .bar > button { border-radius: 10px; border: 1px solid var(--line); background: var(--panel); padding: 12px 0; font-size: 18px; }
   .bar .edit { font-size: 14px; padding: 12px 12px; }
