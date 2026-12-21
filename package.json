@@ -9,10 +9,15 @@
   "scripts": {
     "zerno": "node --experimental-strip-types --no-warnings src/cli.ts",
     "typecheck": "tsc --noEmit",
-    "test": "tsc --noEmit && node --experimental-strip-types --no-warnings --test 'test/**/*.test.ts'"
+    "test": "tsc --noEmit && node --experimental-strip-types --no-warnings --test 'test/**/*.test.ts'",
+    "site:build": "vite build --config site/vite.config.ts",
+    "site:dev": "vite --config site/vite.config.ts"
   },
   "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "@types/node": "^26.2.0",
-    "typescript": "^7.0.2"
+    "svelte": "^5.62.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.4"
   }
 }

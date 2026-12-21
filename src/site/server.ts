@@ -1,19 +1,20 @@
-// The review site: a page for the phone and the laptop, the photographer's
-// decisions, and the JPEG copies of the selections the agent pushed. Runs on
+// The review site: the built Svelte page (site/) for the phone and the laptop,
+// the photographer's decisions and edits, and the JPEG copies of the selections the agent pushed. Runs on
 // fermi behind Traefik with the tailnet-only middleware; the agent's writes also
 // need ZERNO_SITE_TOKEN. No dependencies beyond node itself.
 //
 //   ZERNO_SITE_DATA   folder of site.db and img/ (default ./site-data)
+//   ZERNO_SITE_STATIC folder of the built page (default dist/ next to this file, else site/dist)
 //   ZERNO_SITE_TOKEN  bearer token of the agent's writes (required)
 //   PORT              default 8080
 
 import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { dirname, join } from "node:path";
+import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SLUG, Store, type SelectionIn } from "./store.ts";
 
-export const IMAGE = /^(\d+)-(s|m)\.jpg$/;
+export const IMAGE = /^(\d+)-(s|m|r|rs)\.jpg$/;
 const MAX_JSON = 8 << 20;
 const MAX_IMAGE = 16 << 20;
 
@@ -21,9 +22,20 @@ export interface SiteOptions {
   data: string;
   token: string;
   now?: () => Date;
+  /** folder of the built page (index.html, assets/) */
+  static?: string;
 }
 
-const page = (): string => readFileSync(join(dirname(fileURLToPath(import.meta.url)), "page.html"), "utf8");
+const HERE = dirname(fileURLToPath(import.meta.url));
+
+/** The built page: dist/ next to the server on fermi, site/dist in the repository. */
+export function staticDir(env: NodeJS.ProcessEnv = process.env): string {
+  if (env.ZERNO_SITE_STATIC) return env.ZERNO_SITE_STATIC;
+  const near = join(HERE, "dist");
+  return existsSync(near) ? near : join(HERE, "../../site/dist");
+}
+
+const TYPES: Record<string, string> = { ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".webmanifest": "application/manifest+json" };
 
 function send(res: ServerResponse, code: number, body: unknown): void {
   const text = JSON.stringify(body);
@@ -73,7 +85,7 @@ export function createSite(opts: SiteOptions): { server: Server; store: Store } 
   mkdirSync(imgDir, { recursive: true });
   const store = new Store(join(opts.data, "site.db"));
   const now = () => (opts.now ?? (() => new Date()))().toISOString().replace(/\.\d{3}Z$/, "Z");
-  const html = page();
+  const dist = opts.static ?? staticDir();
 
   const agent = (req: IncomingMessage) => req.headers.authorization === `Bearer ${opts.token}`;
 
@@ -83,8 +95,18 @@ export function createSite(opts: SiteOptions): { server: Server; store: Store } 
     const m = req.method ?? "GET";
 
     if (m === "GET" && (path === "/" || path.startsWith("/s/"))) {
+      const index = join(dist, "index.html");
+      if (!existsSync(index)) return send(res, 503, { error: "the page is not built: pnpm site:build" });
       res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
-      res.end(html);
+      res.end(readFileSync(index));
+      return;
+    }
+    if (m === "GET" && /^\/assets\/[A-Za-z0-9._-]+$/.test(path)) {
+      const file = join(dist, path);
+      const type = TYPES[extname(file)];
+      if (!type || !existsSync(file)) return send(res, 404, { error: "no such file" });
+      res.writeHead(200, { "content-type": type, "cache-control": "public, max-age=31536000, immutable" });
+      createReadStream(file).pipe(res);
       return;
     }
     if (m === "GET" && path === "/healthz") return send(res, 200, { ok: true });
@@ -114,11 +136,33 @@ export function createSite(opts: SiteOptions): { server: Server; store: Store } 
       }
     }
 
+    const ed = path.match(/^\/api\/edit\/(\d+)$/);
+    if (m === "PUT" && ed) {
+      try {
+        return send(res, 200, store.saveEdit(Number(ed[1]), await json(req), now()));
+      } catch (e) {
+        if ((e as any).code) throw e;
+        return send(res, 400, { error: (e as Error).message });
+      }
+    }
+
     if (path.startsWith("/api/agent/")) {
       if (!agent(req)) return send(res, 401, { error: "agent token required" });
       if (m === "GET" && path === "/api/agent/images")
         return send(res, 200, Object.fromEntries(readdirSync(imgDir).filter((n) => IMAGE.test(n)).map((n) => [n, statSync(join(imgDir, n)).size])));
       if (m === "GET" && path === "/api/agent/decisions") return send(res, 200, store.decisions());
+      if (m === "GET" && path === "/api/agent/edits") {
+        const st = url.searchParams.get("state");
+        return send(res, 200, store.edits(st === "pending" || st === "applied" ? st : undefined));
+      }
+      const ap = path.match(/^\/api\/agent\/edits\/(\d+)\/applied$/);
+      if (m === "POST" && ap) {
+        const b = await json(req);
+        if (typeof b?.at !== "string" || typeof b?.rv !== "string") return send(res, 400, { error: "at and rv are required" });
+        const id = Number(ap[1]);
+        for (const n of [`${id}-r.jpg`, `${id}-rs.jpg`]) if (!existsSync(join(imgDir, n))) return send(res, 409, { error: `upload ${n} first` });
+        return send(res, 200, { applied: store.markApplied(id, b.at, b.rv, now()) });
+      }
       const img = path.match(/^\/api\/agent\/img\/(.+)$/);
       if (m === "PUT" && img) {
         if (!IMAGE.test(img[1])) return send(res, 400, { error: "image name is <id>-s.jpg or <id>-m.jpg" });

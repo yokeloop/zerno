@@ -1,0 +1,69 @@
+// Talking to the site. Decisions and edits go out at once; on a bad mobile link
+// they wait in localStorage and go out again, oldest first, when the link is back.
+import type { Edit, Frame, Summary } from "./types";
+
+type Job = { kind: "decision"; id: number; body: { flag?: number; stars?: number } } | { kind: "edit"; id: number; body: Edit };
+
+const KEY = "zerno-pending-2";
+const load = (): Job[] => JSON.parse(localStorage.getItem(KEY) || "[]");
+const save = (q: Job[]) => localStorage.setItem(KEY, JSON.stringify(q));
+
+export const net = $state({ waiting: 0, offline: false, error: "" });
+
+export async function get<T>(path: string): Promise<T> {
+  const r = await fetch(path);
+  if (!r.ok) throw new Error(`${r.status} ${path}`);
+  return r.json();
+}
+
+export const selections = () => get<Summary[]>("/api/selections");
+export const selection = (slug: string) => get<{ summary: Summary; frames: Frame[] }>(`/api/selections/${slug}`);
+
+function put(job: Job) {
+  let q = load();
+  if (job.kind === "edit") q = q.filter((j) => !(j.kind === "edit" && j.id === job.id));
+  else {
+    // a later decision on the same field replaces the earlier one
+    q = q.filter((j) => !(j.kind === "decision" && j.id === job.id && Object.keys(j.body).join() === Object.keys(job.body).join()));
+  }
+  q.push(job);
+  save(q);
+  net.waiting = q.length;
+  flush();
+}
+
+export const decide = (id: number, body: { flag?: number; stars?: number }) => put({ kind: "decision", id, body });
+export const saveEdit = (id: number, body: Edit) => put({ kind: "edit", id, body });
+
+let busy = false;
+export async function flush(): Promise<void> {
+  if (busy) return;
+  busy = true;
+  try {
+    for (let q = load(); q.length; q = load()) {
+      const j = q[0];
+      const r =
+        j.kind === "decision"
+          ? await fetch("/api/decision", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: j.id, ...j.body }) })
+          : await fetch(`/api/edit/${j.id}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(j.body) });
+      if (r.status >= 500) throw new Error(String(r.status));
+      if (!r.ok) net.error = `refused: ${(await r.json().catch(() => ({}))).error ?? r.status}`;
+      save(load().slice(1));
+      net.waiting = load().length;
+    }
+    net.offline = false;
+  } catch {
+    net.offline = true;
+    setTimeout(() => {
+      busy = false;
+      flush();
+    }, 5000);
+    return;
+  }
+  busy = false;
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("online", () => flush());
+  net.waiting = load().length;
+}

@@ -15,7 +15,7 @@ import { extname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { readEnvFile, requireKeys } from "../config.ts";
 import { catalogPath } from "../omaraw.ts";
-import { SLUG, type Decision, type FrameIn, type SelectionIn } from "./store.ts";
+import { SLUG, type Decision, type EditRow, type FrameIn, type SelectionIn } from "./store.ts";
 
 export const SIZES = { s: { edge: 400, quality: 75 }, m: { edge: 1600, quality: 80 } } as const;
 
@@ -225,6 +225,24 @@ export function readMirror(path: string = mirrorPath()): Mirror | null {
 
 /** Ids the photographer picked on the site, as of the last pull. */
 export const sitePicks = (m: Mirror | null): number[] => (m ? m.decisions.filter((d) => d.flag === 1).map((d) => d.id) : []);
+
+export async function pendingEdits(cfg: SiteConfig, f: Fetch = fetch): Promise<EditRow[]> {
+  return call(cfg, "GET", "/api/agent/edits?state=pending", undefined, undefined, f);
+}
+
+/** The render of an edit to the site: 1600 px and 400 px copies like the camera ones, then the edit marked applied. */
+export async function publishRender(cfg: SiteConfig, row: EditRow, exported: string, dir: string, tools: Tools, f: Fetch = fetch): Promise<string> {
+  const names: [string, (typeof SIZES)[keyof typeof SIZES]][] = [[`${row.id}-r.jpg`, SIZES.m], [`${row.id}-rs.jpg`, SIZES.s]];
+  for (const [name, size] of names) {
+    const file = join(dir, name);
+    execFileSync(tools.magick, [exported, "-resize", `${size.edge}x${size.edge}>`, "-strip", "-sampling-factor", "4:2:0", "-interlace", "Plane", "-quality", String(size.quality), `${file}.tmp.jpg`]);
+    renameSync(`${file}.tmp.jpg`, file);
+  }
+  const rv = createHash("sha1").update(readFileSync(join(dir, `${row.id}-r.jpg`))).digest("hex").slice(0, 10);
+  for (const [name] of names) await call(cfg, "PUT", `/api/agent/img/${name}`, new Uint8Array(readFileSync(join(dir, name))), "image/jpeg", f);
+  await call(cfg, "POST", `/api/agent/edits/${row.id}/applied`, JSON.stringify({ at: row.at, rv }), "application/json", f);
+  return rv;
+}
 
 export async function listSelections(cfg: SiteConfig, f: Fetch = fetch): Promise<any[]> {
   return call(cfg, "GET", "/api/selections", undefined, undefined, f);

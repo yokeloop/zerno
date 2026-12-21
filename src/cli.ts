@@ -50,7 +50,8 @@ import { runImport, type ImportState } from "./import/run.ts";
 import { catalogPath, openOmaraw, preflight as omarawPreflight, stopLine } from "./omaraw.ts";
 import { openCatalog } from "./series/catalog.ts";
 import { runSeries } from "./series/command.ts";
-import { checkRequest, listSelections as siteList, pull as sitePull, push as sitePush, readCatalog, readMirror, removeSelection as siteRemove, siteConfig, sitePicks } from "./site/client.ts";
+import { applyEdits, readStarts, startsPath, writeStarts } from "./site/apply.ts";
+import { cacheDir as siteCacheDir, checkRequest, findTools, listSelections as siteList, mirrorPath, pendingEdits, publishRender, pull as sitePull, push as sitePush, readCatalog, readMirror, removeSelection as siteRemove, siteConfig, sitePicks } from "./site/client.ts";
 import type { SitePicks } from "./series/picks.ts";
 import { takenDates } from "./series/taken.ts";
 import { daysLeft, refreshAndSave, refreshBeforeTick } from "./token.ts";
@@ -75,7 +76,7 @@ const HELP: Record<string, string> = {
   zerno refresh-token [--check]          refresh the token (--check: how many days are left)
   zerno import [<card>]                  copy the Fuji card into day folders and add the new frames to the OmaRAW catalog
   zerno series <prepare|build|keep|undo> [<run>]  post series from the frames picked in OmaRAW
-  zerno site <push|pull|list|rm|deploy> [<file>|<slug>]  the review site on fermi: selections out, decisions back
+  zerno site <push|pull|apply|list|rm|deploy> [<file>|<slug>|<id>…]  the review site on fermi: selections out, decisions and edits back
 
 <post> — a folder path, NNN or NNN-slug. Details: zerno <command> --help
 Environment: PHOTO_POST_ROOT (post folders), PHOTO_POST_CONFIG (s3.env, ig.env), PHOTO_POST_PREFIX (posts),
@@ -169,16 +170,20 @@ Environment: ZERNO_CATALOG (the catalog, ~/.local/share/omaraw/catalog.db), RAW_
 ~/Pictures/RAW), ZERNO_STATE (the folder of import-pending.json, $XDG_STATE_HOME/zerno or ~/.local/state/zerno).
 OmaRAW must be closed. Places, flags, ratings and labels are not set.
 Needs raw-sync, exiftool, sqlite3 and omaraw on PATH.`,
-  site: `zerno site <push|pull|list|rm|deploy> [<file>|<slug>]
+  site: `zerno site <push|pull|apply|list|rm|deploy> [<file>|<slug>|<id>…]
 
 The review site (tailnet only, ZERNO_SITE_URL in ~/.config/zerno/site.env with ZERNO_SITE_TOKEN):
   push <file>  a selection: JSON {slug, title, note?, frames: [{id, note?, group?}]}; makes JPEG copies from the
                camera preview of each raw file (400 px and 1600 px, ~/.cache/zerno/site/), uploads the ones the
                site lacks, then the selection; the catalog's own flags and stars seed frames the site has not seen;
   pull         the photographer's decisions from the site into ~/.local/state/zerno/site-decisions.json;
+  apply [<id>…] the photographer's edits from the site (turn, horizon, crop, exposure, contrast, saturation)
+               carried into the RAF through OmaRAW (closed first), laid over the frame's start kept in
+               ~/.local/state/zerno/site-starts.json, a snapshot before the first one; the render goes back to the site;
   list         the selections on the site with their counts;
   rm <slug>    takes a selection off the site; the decisions and the copies stay;
-  deploy       copies src/site/{server.ts,store.ts,page.html} to /srv/zerno-site/app on fermi and restarts the
+  deploy       builds the page (pnpm site:build), copies src/site/{server.ts,store.ts} and site/dist to
+               /srv/zerno-site/app on fermi and restarts the
                container of the Dokploy stack zerno/site (deploy/site/compose.yml).
 Only the copies of the frames named leave einstein, never a raw file.`,
   series: `zerno series <prepare|build|keep|undo> [<run>] [--rating N]
@@ -650,7 +655,7 @@ async function cmdImport(card: string | undefined): Promise<boolean> {
   });
 }
 
-async function cmdSite(sub: string | undefined, arg: string | undefined): Promise<boolean> {
+async function cmdSite(sub: string | undefined, arg: string | undefined, rest: string[] = []): Promise<boolean> {
   const cfg = siteConfig();
   switch (sub) {
     case "push": {
@@ -678,12 +683,45 @@ async function cmdSite(sub: string | undefined, arg: string | undefined): Promis
       console.log(`selection ${arg} is off the site`);
       return true;
     }
+    case "apply": {
+      // the photographer's edits from the site carried into the RAF, one OmaRAW process at a time
+      const o = openOmaraw();
+      omarawPreflight(o);
+      const catalog = openCatalog(o);
+      const dir = siteCacheDir();
+      const tools = findTools();
+      const sp = startsPath(dirname(mirrorPath()));
+      const starts = readStarts(sp);
+      const only = [arg, ...rest].filter(Boolean).map(Number);
+      await applyEdits(
+        {
+          pending: () => pendingEdits(cfg),
+          inspect: (id) => catalog.inspect(id),
+          apply: (id, ops) => {
+            const a = o.apply({ photo: id, ops });
+            return { ok: a.ok !== false, results: Array.isArray(a.results) ? a.results : [] };
+          },
+          snapshot: (id, name) => void catalog.apply(id, [{ op: "catalog.saveSnapshot", args: [id, name] }]),
+          publish: (row, exported) => publishRender(cfg, row, exported, dir, tools),
+          starts,
+          saveStarts: () => writeStarts(sp, starts),
+          dir,
+          now: () => new Date(),
+          out: (l) => console.log(l),
+        },
+        only.length ? only : undefined,
+      );
+      return true;
+    }
     case "deploy": {
       // the server is three files and node itself: copy them to fermi and restart the container
       const host = process.env.ZERNO_SITE_SSH || "mrbzzz@100.96.179.125";
       const port = process.env.ZERNO_SITE_SSH_PORT || "49222";
-      const files = ["server.ts", "store.ts", "page.html"].map((f) => join(dirname(fileURLToPath(import.meta.url)), "site", f));
+      const here = dirname(fileURLToPath(import.meta.url));
+      execFileSync("pnpm", ["site:build"], { stdio: ["ignore", "ignore", "inherit"], cwd: join(here, "..") });
+      const files = ["server.ts", "store.ts"].map((f) => join(here, "site", f));
       execFileSync("rsync", ["-a", "-e", `ssh -p ${port}`, ...files, `${host}:/srv/zerno-site/app/`], { stdio: "inherit" });
+      execFileSync("rsync", ["-a", "--delete", "-e", `ssh -p ${port}`, join(here, "../site/dist/"), `${host}:/srv/zerno-site/app/dist/`], { stdio: "inherit" });
       execFileSync("ssh", ["-p", port, host, "docker restart $(docker ps -q --filter name=zerno-site) >/dev/null"], { stdio: "inherit" });
       for (let i = 0; i < 60; i++) {
         try {
@@ -815,7 +853,7 @@ async function main(): Promise<void> {
       ok = await cmdSeries(positionals[0], positionals[1], values.rating);
       break;
     case "site":
-      ok = await cmdSite(positionals[0], positionals[1]);
+      ok = await cmdSite(positionals[0], positionals[1], positionals.slice(2));
       break;
   }
   if (!ok) process.exit(1);

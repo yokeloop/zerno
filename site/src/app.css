@@ -1,0 +1,5 @@
+:root { --bg:#111; --fg:#e8e6e3; --dim:#8a8784; --line:#2a2928; --pick:#5fbf7a; --rej:#d0584f; --star:#e7b84b; --acc:#9db4ff; --panel:#1a1a1a; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+a { color: inherit; text-decoration: none; }
+button { font: inherit; color: inherit; cursor: pointer; }

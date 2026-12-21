@@ -77,3 +77,5 @@ Only for a new recipe, and short: stop at a good result. While the card is in, p
 - `engine.correctGeometry` does nothing without a window, though it answers ok. Horizon: `straightenAlong`, or the `ashift` module's rotation (a positive angle turns the picture counter-clockwise).
 - No X100VI profile in Lensfun 0.3.4, and none needed: distortion and chromatic aberration in the RAF are zero; only vignetting (about −0.5 stop in the corners) is corrected, from the RAF's data.
 - zsh: a variable holding a list is not split into words (use an array); a glob with no match aborts the whole command.
+
+- The Develop edits are not in `catalog.db` but in `engine-library.db` next to it. A copy of the catalog for a trial needs both files; a copy of `catalog.db` alone opens every frame at OmaRAW's defaults (exposure 0.7, contrast 1.5), which looks like lost start values and is not.

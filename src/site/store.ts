@@ -33,6 +33,12 @@ export interface FrameOut extends Omit<FrameIn, "flag" | "stars"> {
   flag: Flag;
   stars: number;
   decided: string | null;
+  /** the photographer's edit, null when none */
+  edit: Edit | null;
+  /** "pending" until the agent carried the edit into the RAF */
+  edit_state: "pending" | "applied" | null;
+  /** version of the copies rendered from the RAF (<id>-r.jpg, <id>-rs.jpg), null when none */
+  rv: string | null;
 }
 
 export interface SelectionSummary {
@@ -57,6 +63,55 @@ export interface Decision {
 
 export const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
+/**
+ * The photographer's edit of one frame, in what the site shows: `turn` quarter turns
+ * clockwise from the frame as it opens, `angle` degrees clockwise for the horizon (the
+ * empty corners are cut keeping the proportions), `crop` left, top, right, bottom in
+ * fractions of the turned and levelled picture, `exposure` in EV over the agent's start,
+ * `contrast` and `saturation` -100..100 over it. The agent carries it into the RAF.
+ */
+export interface Edit {
+  turn: number;
+  angle: number;
+  crop: { l: number; t: number; r: number; b: number } | null;
+  exposure: number;
+  contrast: number;
+  saturation: number;
+}
+
+export const NO_EDIT: Edit = { turn: 0, angle: 0, crop: null, exposure: 0, contrast: 0, saturation: 0 };
+
+export function checkEdit(x: any): Edit {
+  const num = (v: any, lo: number, hi: number, what: string) => {
+    if (typeof v !== "number" || !Number.isFinite(v) || v < lo || v > hi) throw new Error(`edit: ${what} is ${lo} to ${hi}`);
+    return v;
+  };
+  if (!x || typeof x !== "object") throw new Error("edit: not an object");
+  if (!Number.isInteger(x.turn) || x.turn < 0 || x.turn > 3) throw new Error("edit: turn is 0 to 3");
+  let crop: Edit["crop"] = null;
+  if (x.crop !== null && x.crop !== undefined) {
+    const c = x.crop;
+    const l = num(c.l, 0, 1, "crop.l"), t = num(c.t, 0, 1, "crop.t"), r = num(c.r, 0, 1, "crop.r"), b = num(c.b, 0, 1, "crop.b");
+    if (r - l < 0.05 || b - t < 0.05) throw new Error("edit: the crop is too small");
+    crop = l === 0 && t === 0 && r === 1 && b === 1 ? null : { l, t, r, b };
+  }
+  return {
+    turn: x.turn,
+    angle: num(x.angle, -45, 45, "angle"),
+    crop,
+    exposure: num(x.exposure, -3, 3, "exposure"),
+    contrast: num(x.contrast, -100, 100, "contrast"),
+    saturation: num(x.saturation, -100, 100, "saturation"),
+  };
+}
+
+export interface EditRow {
+  id: number;
+  edit: Edit;
+  at: string;
+  state: "pending" | "applied";
+}
+
 export class Store {
   readonly db: DatabaseSync;
 
@@ -70,6 +125,8 @@ export class Store {
         captured TEXT NOT NULL, file TEXT NOT NULL, place TEXT NOT NULL, note TEXT NOT NULL, grp INTEGER,
         w INTEGER NOT NULL, h INTEGER NOT NULL, v TEXT NOT NULL, PRIMARY KEY (sel, id));
       CREATE TABLE IF NOT EXISTS decisions (id INTEGER PRIMARY KEY, flag INTEGER NOT NULL, stars INTEGER NOT NULL, at TEXT NOT NULL, source TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS edits (id INTEGER PRIMARY KEY, edit TEXT NOT NULL, at TEXT NOT NULL, state TEXT NOT NULL, applied_at TEXT);
+      CREATE TABLE IF NOT EXISTS renders (id INTEGER PRIMARY KEY, rv TEXT NOT NULL, at TEXT NOT NULL);
     `);
   }
 
@@ -121,11 +178,14 @@ export class Store {
     const rows = this.db
       .prepare(
         `SELECT f.id, f.pos, f.captured, f.file, f.place, f.note, f.grp AS "group", f.w, f.h, f.v,
-           COALESCE(d.flag, 0) AS flag, COALESCE(d.stars, 0) AS stars, CASE WHEN d.source = 'site' THEN d.at END AS decided
-         FROM frames f LEFT JOIN decisions d ON d.id = f.id WHERE f.sel = ? ORDER BY f.pos`,
+           COALESCE(d.flag, 0) AS flag, COALESCE(d.stars, 0) AS stars, CASE WHEN d.source = 'site' THEN d.at END AS decided,
+           e.edit AS edit, e.state AS edit_state, r.rv AS rv
+         FROM frames f LEFT JOIN decisions d ON d.id = f.id LEFT JOIN edits e ON e.id = f.id LEFT JOIN renders r ON r.id = f.id
+         WHERE f.sel = ? ORDER BY f.pos`,
       )
-      .all(slug) as unknown as FrameOut[];
-    return { summary, frames: rows };
+      .all(slug) as any[];
+    const frames = rows.map((r) => ({ ...r, edit: r.edit ? (JSON.parse(r.edit) as Edit) : null, edit_state: r.edit_state ?? null, rv: r.rv ?? null })) as FrameOut[];
+    return { summary, frames };
   }
 
   /** The photographer's decision on one frame; only fields given change. */
@@ -138,6 +198,28 @@ export class Store {
     const stars = change.stars ?? cur?.stars ?? 0;
     this.db.prepare("INSERT OR REPLACE INTO decisions (id, flag, stars, at, source) VALUES (?, ?, ?, ?, 'site')").run(id, flag, stars, now);
     return { id, flag, stars, at: now, source: "site" };
+  }
+
+  /** The photographer's edit of a frame; it waits for the agent until markApplied. */
+  saveEdit(id: number, edit: unknown, now: string): EditRow {
+    if (!this.db.prepare("SELECT 1 FROM frames WHERE id = ? LIMIT 1").get(id)) throw new Error(`frame ${id} is in no selection`);
+    const e = checkEdit(edit);
+    this.db.prepare("INSERT OR REPLACE INTO edits (id, edit, at, state, applied_at) VALUES (?, ?, ?, 'pending', NULL)").run(id, JSON.stringify(e), now);
+    return { id, edit: e, at: now, state: "pending" };
+  }
+
+  edits(state?: "pending" | "applied"): EditRow[] {
+    const rows = (state
+      ? this.db.prepare("SELECT id, edit, at, state FROM edits WHERE state = ? ORDER BY at").all(state)
+      : this.db.prepare("SELECT id, edit, at, state FROM edits ORDER BY at").all()) as any[];
+    return rows.map((r) => ({ id: r.id, edit: JSON.parse(r.edit), at: r.at, state: r.state }));
+  }
+
+  /** The agent carried the edit saved at `at` into the RAF and uploaded its render `rv`; a newer edit stays pending. */
+  markApplied(id: number, at: string, rv: string, now: string): boolean {
+    this.db.prepare("INSERT OR REPLACE INTO renders (id, rv, at) VALUES (?, ?, ?)").run(id, rv, now);
+    const r = this.db.prepare("UPDATE edits SET state = 'applied', applied_at = ? WHERE id = ? AND at = ?").run(now, id, at);
+    return Number(r.changes) > 0;
   }
 
   /** Decisions the photographer made on the site, for the agent's mirror on einstein. */

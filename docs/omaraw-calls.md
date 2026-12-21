@@ -261,3 +261,25 @@ With an OmaRAW window open, every call that opens a catalog answers, with exit 1
 ```json
 {"ok": false, "error": "Its Develop data is already open in another OmaRAW window."}
 ```
+
+## 13. apply — a quarter turn, the horizon and the crop together (measured 2026-12-21)
+
+On a copy of the catalog (copy `engine-library.db` with `catalog.db`: the edits live there),
+frame 3830, then 3811:
+
+```json
+{"photo": 3830, "ops": [
+  {"op": "engine.setParam", "args": ["flip", "orientation", 3]},
+  {"op": "engine.setParam", "args": ["ashift", "cropmode", 2]},
+  {"op": "engine.setParam", "args": ["ashift", "rotation", 8]},
+  {"op": "engine.setCrop",  "args": [0.0, 0.0, 0.5, 1.0, -1, -1]},
+  {"op": "engine.exportJpeg", "args": ["/tmp/t.jpg", 400, 80]}]}
+```
+
+What `zerno site apply` relies on: `flip` / `orientation` is -1 (automatic) until set;
+`inspect` gives the automatic value as `develop.crop.orientation`. In quarter turns clockwise
+the values go 0 → 5 → 3 → 6 → 0 (0 is the sensor as it lies, 3 half a turn). The turn comes
+first, then `ashift` levels: a positive `rotation` turns the picture counterclockwise, and
+`cropmode` 2 cuts the empty corners keeping the proportions. `engine.setCrop` takes fractions
+of the turned and levelled picture: `[0, 0.5, 1, 1]` after `rotation` 8 gave the lower half of
+the levelled picture. `site apply` takes about 15 s a frame with a 2400 px export.
