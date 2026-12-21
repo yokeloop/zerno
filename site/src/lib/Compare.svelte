@@ -1,6 +1,7 @@
 <script lang="ts">
-  // Before and after under a shutter: the camera copy with the same turn, horizon
+  // Before and after under a shutter: the frame's start with the same turn, horizon
   // and crop on the left, the render from the RAF on the right. Drag anywhere.
+  import { geometryOf } from "../../../src/site/edit";
   import Pic from "./Pic.svelte";
   import type { Frame } from "./types";
 
@@ -8,7 +9,7 @@
 
   let x = $state(0.5);
   let box: HTMLDivElement | undefined = $state();
-  const geometry = $derived(frame.edit ? { ...frame.edit, exposure: 0, contrast: 0, saturation: 0 } : null);
+  const geometry = $derived(frame.edit ? geometryOf(frame.edit) : null);
 
   function move(e: PointerEvent) {
     if (!box || (e.type === "pointermove" && e.buttons === 0 && e.pointerType === "mouse")) return;
@@ -23,8 +24,8 @@
     <Pic {frame} edit={geometry} eager />
   </div>
   <div class="bar" style:left="{x * 100}%"><span>‹ ›</span></div>
-  <div class="lab l">camera</div>
-  <div class="lab r">RAW</div>
+  <div class="lab l">before</div>
+  <div class="lab r">after</div>
 </div>
 
 <style>

@@ -7,6 +7,8 @@
   import Grid from "./Grid.svelte";
   import Viewer from "./Viewer.svelte";
   import Editor from "./Editor.svelte";
+  import SelectionCard from "./ui/SelectionCard.svelte";
+  import TopBar from "./ui/TopBar.svelte";
 
   let path = $state(location.pathname + location.search);
   let list = $state<Summary[] | null>(null);
@@ -88,18 +90,12 @@
     {/key}
   {/if}
 {:else if !slug && list}
-  <header>
-    <h1>zerno</h1>
-    <div class="note">Selections the agent made for you. Picks, stars and edits go to the agent.</div>
-  </header>
+  <TopBar title="Library" sub="Selections the agent made for you" />
   <main>
     {#if list.length}
       <div class="sels">
         {#each list as s (s.slug)}
-          <a class="sel" href="/s/{s.slug}" onclick={(e) => (e.preventDefault(), go(`/s/${s.slug}`))}>
-            <b>{s.title}</b>
-            <div class="meta">{s.frames} frames · {s.picked} picked · {s.rejected} rejected{s.note ? ` · ${s.note}` : ""}</div>
-          </a>
+          <SelectionCard {s} covers={(s.covers ?? []).map((c) => `/img/${c.id}-s.jpg?v=${c.v}`)} onclick={() => go(`/s/${s.slug}`)} />
         {/each}
       </div>
     {:else}
@@ -115,14 +111,8 @@
 {/if}
 
 <style>
-  header { padding: calc(env(safe-area-inset-top) + 12px) 14px 10px; border-bottom: 1px solid var(--line); }
-  h1 { font-size: 17px; margin: 0; font-weight: 600; }
-  .note { color: var(--dim); font-size: 13px; margin-top: 4px; }
-  main { padding: 10px; }
-  .sels { display: grid; gap: 10px; max-width: 720px; margin: 0 auto; }
-  .sel { display: block; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
-  .sel b { font-weight: 600; }
-  .meta { color: var(--dim); font-size: 13px; margin-top: 3px; }
+  main { padding: 12px; }
+  .sels { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); max-width: 1200px; margin: 0 auto; }
   .empty { color: var(--dim); text-align: center; padding: 40px 0; }
   .net { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 96px); transform: translateX(-50%); background: #333; padding: 6px 12px; border-radius: 14px; font-size: 13px; z-index: 50; border: 0; }
   .net.err { background: var(--rej); color: #000; }

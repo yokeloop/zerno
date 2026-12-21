@@ -1,10 +1,10 @@
 // Talking to the site. Decisions and edits go out at once; on a bad mobile link
 // they wait in localStorage and go out again, oldest first, when the link is back.
-import type { Edit, Frame, Summary } from "./types";
+import type { Edit, Frame, Step, Summary, Version } from "./types";
 
-type Job = { kind: "decision"; id: number; body: { flag?: number; stars?: number } } | { kind: "edit"; id: number; body: Edit };
+type Job = { kind: "decision"; id: number; body: { flag?: number; stars?: number } } | { kind: "edit"; id: number; body: { edit: Edit; label?: string } };
 
-const KEY = "zerno-pending-2";
+const KEY = "zerno-pending-3";
 const load = (): Job[] => JSON.parse(localStorage.getItem(KEY) || "[]");
 const save = (q: Job[]) => localStorage.setItem(KEY, JSON.stringify(q));
 
@@ -21,8 +21,9 @@ export const selection = (slug: string) => get<{ summary: Summary; frames: Frame
 
 function put(job: Job) {
   let q = load();
-  if (job.kind === "edit") q = q.filter((j) => !(j.kind === "edit" && j.id === job.id));
-  else {
+  if (job.kind === "edit") {
+    // every step goes to the history; a step not sent yet is kept, in order
+  } else {
     // a later decision on the same field replaces the earlier one
     q = q.filter((j) => !(j.kind === "decision" && j.id === job.id && Object.keys(j.body).join() === Object.keys(job.body).join()));
   }
@@ -33,7 +34,8 @@ function put(job: Job) {
 }
 
 export const decide = (id: number, body: { flag?: number; stars?: number }) => put({ kind: "decision", id, body });
-export const saveEdit = (id: number, body: Edit) => put({ kind: "edit", id, body });
+export const saveEdit = (id: number, edit: Edit, label?: string) => put({ kind: "edit", id, body: { edit, label } });
+export const history = (id: number) => get<{ steps: Step[]; versions: Version[] }>(`/api/history/${id}`);
 
 let busy = false;
 export async function flush(): Promise<void> {

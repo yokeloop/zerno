@@ -1,15 +1,7 @@
 export type Flag = -1 | 0 | 1;
 
-export interface Edit {
-  turn: number;
-  angle: number;
-  crop: { l: number; t: number; r: number; b: number } | null;
-  exposure: number;
-  contrast: number;
-  saturation: number;
-}
-
-export const NO_EDIT: Edit = { turn: 0, angle: 0, crop: null, exposure: 0, contrast: 0, saturation: 0 };
+export { NO_EDIT, type Edit } from "../../../src/site/edit";
+import type { Base, Edit } from "../../../src/site/edit";
 
 export interface Frame {
   id: number;
@@ -28,6 +20,10 @@ export interface Frame {
   edit: Edit | null;
   edit_state: "pending" | "applied" | null;
   rv: string | null;
+  /** the frame's start in OmaRAW's units: what the base copy was rendered with */
+  start: Base | null;
+  /** ISO, lens, aperture, shutter and the camera's film, one line */
+  shot: string | null;
 }
 
 export interface Summary {
@@ -39,4 +35,18 @@ export interface Summary {
   picked: number;
   rejected: number;
   decided: number;
+  covers?: { id: number; v: string }[];
+}
+
+export interface Step {
+  n: number;
+  label: string;
+  at: string;
+  edit: Edit;
+}
+
+export interface Version {
+  rv: string;
+  at: string;
+  edit: Edit;
 }

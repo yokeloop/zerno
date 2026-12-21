@@ -3,8 +3,8 @@
 // shows that render once it is there.
 import type { Edit, Frame } from "./types";
 
-export const isPlain = (e: Edit | null): boolean =>
-  !e || (e.turn === 0 && e.angle === 0 && e.crop === null && e.exposure === 0 && e.contrast === 0 && e.saturation === 0);
+import { isPlain } from "../../../src/site/edit";
+export { isPlain };
 
 /** Size of the picture after the quarter turns. */
 export const turned = (w: number, h: number, turn: number): [number, number] => (turn % 2 ? [h, w] : [w, h]);
@@ -37,6 +37,6 @@ export function aspect(f: Frame, e: Edit | null): number {
 
 /** Which copy to show: the render from the RAF when it matches the edit, else the camera copy with the edit drawn over it. */
 export function source(f: Frame, size: "s" | "m"): { url: string; drawn: boolean } {
-  if (f.rv && f.edit_state === "applied") return { url: `/img/${f.id}-${size === "s" ? "rs" : "r"}.jpg?v=${f.rv}`, drawn: false };
+  if (f.rv && f.edit_state === "applied") return { url: `/img/${f.id}-${size === "s" ? "rs" : "r"}-${f.rv}.jpg`, drawn: false };
   return { url: `/img/${f.id}-${size}.jpg?v=${f.v}`, drawn: !isPlain(f.edit) };
 }

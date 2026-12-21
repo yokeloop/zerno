@@ -1,6 +1,10 @@
 <script lang="ts">
+  // A selection: frames 4:5 by place, filters on top. Picked frames have a green edge,
+  // rejected ones are dimmed, an amber dot is an edit (a ring while the agent renders it).
   import Pic from "./lib/Pic.svelte";
   import type { Frame, Summary } from "./lib/types";
+  import Chip from "./ui/Chip.svelte";
+  import TopBar from "./ui/TopBar.svelte";
 
   let { sel, shown, filter = $bindable(), open, home }: { sel: { summary: Summary; frames: Frame[] }; shown: Frame[]; filter: string; open: (f: Frame) => void; home: () => void } = $props();
 
@@ -13,55 +17,65 @@
     edited: sel.frames.filter((f) => f.edit !== null).length,
   });
   const FILTERS: [keyof typeof counts, string][] = [["all", "All"], ["open", "Unmarked"], ["pick", "Picked"], ["rej", "Rejected"], ["stars", "★ 1+"], ["edited", "Edited"]];
+  // frames in the order the agent gave, cut where the place changes
+  const places = $derived.by(() => {
+    const out: { place: string; frames: Frame[] }[] = [];
+    for (const f of shown) {
+      const p = f.place || "Place not set";
+      if (out.at(-1)?.place === p) out.at(-1)!.frames.push(f);
+      else out.push({ place: p, frames: [f] });
+    }
+    return out;
+  });
 </script>
 
-<header>
-  <h1><button class="back" onclick={home}>‹</button> {sel.summary.title}</h1>
-  {#if sel.summary.note}<div class="note">{sel.summary.note}</div>{/if}
-  <div class="chips">
-    {#each FILTERS as [k, t] (k)}
-      <button class={["chip", (filter === k) && "on"]} onclick={() => (filter = k)}>{t} {counts[k]}</button>
-    {/each}
-  </div>
-</header>
+<TopBar title={sel.summary.title} sub={`${counts.all} frames · ${counts.pick} picked · ${counts.rej} rejected`} back={home} />
+<div class="chips">
+  {#each FILTERS as [k, t] (k)}
+    <Chip on={filter === k} onclick={() => (filter = k)}>{t} {counts[k]}</Chip>
+  {/each}
+</div>
+{#if sel.summary.note}<div class="note">{sel.summary.note}</div>{/if}
 <main>
-  {#if shown.length}
+  {#each places as g (g.place + g.frames[0].id)}
+    <div class="caps place">{g.place} · {g.frames.length}</div>
     <div class="grid">
-      {#each shown as f (f.id)}
-        <button class={["cell", (f.flag === 1) && "pick", (f.flag === -1) && "rej"]} onclick={() => open(f)}>
+      {#each g.frames as f (f.id)}
+        <button class={["cell", f.flag === 1 && "pick", f.flag === -1 && "rej"]} onclick={() => open(f)}>
           <Pic frame={f} size="s" fit />
-          {#if f.stars}<span class="stars">{"★".repeat(f.stars)}</span>{/if}
-          {#if f.group !== null}<span class="grp">≈{f.group}</span>{/if}
-          {#if f.edit}<span class={["ed", (f.edit_state === "pending") && "wait"]}>✎</span>{/if}
-          {#if f.note}<span class="dot"></span>{/if}
+          <span class="marks">
+            {#if f.stars}<span class="stars">{"★".repeat(f.stars)}</span>{/if}
+            {#if f.group !== null}<span class="grp">≈{f.group}</span>{/if}
+          </span>
+          {#if f.flag === -1}<span class="x">✕</span>{/if}
+          {#if f.edit_state === "pending"}<span class="wait" title="the agent renders it from the RAF"></span>{:else if f.edit}<span class="ed" title="edited"></span>{/if}
         </button>
       {/each}
     </div>
-    <div class="keys">Keys in the viewer: ← → move · P pick · X reject · U clear · 0–5 stars · E edit · Esc close</div>
   {:else}
     <div class="empty">No frames here.</div>
-  {/if}
+  {/each}
+  <div class="keys">Keys in the viewer: ← → move · P pick · X reject · U clear · 0–5 stars · E edit · Esc close</div>
 </main>
 
 <style>
-  header { position: sticky; top: 0; z-index: 5; background: rgba(17, 17, 17, 0.94); backdrop-filter: blur(8px); padding: calc(env(safe-area-inset-top) + 10px) 14px 10px; border-bottom: 1px solid var(--line); }
-  h1 { font-size: 17px; margin: 0; font-weight: 600; display: flex; gap: 8px; align-items: baseline; }
-  .back { background: none; border: 0; color: var(--dim); font-size: 20px; padding: 0 6px 0 0; }
-  .note { color: var(--dim); font-size: 13px; margin-top: 4px; }
-  .chips { display: flex; gap: 6px; margin-top: 10px; overflow-x: auto; scrollbar-width: none; }
-  .chip { border: 1px solid var(--line); border-radius: 16px; padding: 4px 11px; font-size: 13px; color: var(--dim); white-space: nowrap; background: none; }
-  .chip.on { color: var(--fg); border-color: var(--fg); }
-  main { padding: 10px 10px calc(env(safe-area-inset-bottom) + 20px); }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 4px; }
-  @media (min-width: 900px) { .grid { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px; } }
-  .cell { position: relative; aspect-ratio: 1; background: #1b1a19; overflow: hidden; border-radius: 3px; border: 0; padding: 0; display: block; }
-  .cell.rej :global(img) { opacity: 0.28; filter: grayscale(1) !important; }
-  .cell.pick { outline: 3px solid var(--pick); outline-offset: -3px; }
-  .stars { position: absolute; left: 4px; bottom: 3px; font-size: 11px; text-shadow: 0 0 3px #000, 0 0 2px #000; color: var(--star); }
-  .grp { position: absolute; right: 0; top: 0; font-size: 10px; padding: 1px 5px; background: rgba(0, 0, 0, 0.6); color: var(--acc); border-bottom-left-radius: 4px; }
-  .ed { position: absolute; left: 4px; top: 2px; font-size: 13px; color: var(--fg); text-shadow: 0 0 3px #000; }
-  .ed.wait { color: var(--star); }
-  .dot { position: absolute; right: 5px; bottom: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--acc); box-shadow: 0 0 2px #000; }
+  .chips { display: flex; gap: 6px; padding: 10px 12px 4px; overflow-x: auto; scrollbar-width: none; }
+  .chips::-webkit-scrollbar { display: none; }
+  .note { color: var(--dim); font-size: 13px; padding: 2px 14px 0; }
+  main { padding: 6px 10px calc(env(safe-area-inset-bottom) + 20px); max-width: 1400px; margin: 0 auto; }
+  .place { margin: 14px 2px 6px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 4px; }
+  @media (min-width: 900px) { .grid { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 6px; } }
+  .cell { position: relative; aspect-ratio: 4 / 5; background: var(--panel); overflow: hidden; border-radius: 4px; border: 0; padding: 0; display: block; }
+  .cell.rej :global(img) { opacity: .3; }
+  .cell.pick { box-shadow: inset 0 0 0 2px var(--pick); }
+  .cell.pick::after { content: ""; position: absolute; inset: 0; box-shadow: inset 0 0 0 2px var(--pick); border-radius: 4px; pointer-events: none; }
+  .marks { position: absolute; left: 5px; right: 5px; bottom: 3px; display: flex; justify-content: space-between; font-size: 11px; text-shadow: 0 0 3px #000; pointer-events: none; }
+  .stars { color: var(--star); }
+  .grp { color: var(--group); margin-left: auto; }
+  .x { position: absolute; top: 3px; left: 6px; color: var(--rej); font-size: 13px; text-shadow: 0 0 3px #000; }
+  .ed, .wait { position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--acc); box-shadow: 0 0 2px #000; }
+  .wait { background: none; box-shadow: 0 0 0 2px var(--acc); }
   .empty { color: var(--dim); text-align: center; padding: 40px 0; }
   .keys { color: var(--dim); font-size: 12px; text-align: center; padding-top: 18px; }
   @media (hover: none) { .keys { display: none; } }

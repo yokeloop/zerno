@@ -3,6 +3,8 @@
   import { decide } from "./lib/api.svelte";
   import { aspect } from "./lib/look";
   import Pic from "./lib/Pic.svelte";
+  import Stage from "./lib/Stage.svelte";
+  import Review from "./Review.svelte";
   import Compare from "./lib/Compare.svelte";
   import type { Frame } from "./lib/types";
 
@@ -13,6 +15,7 @@
   let toast = $state("");
   let holding = $state(false);
   let comparing = $state(false);
+  let reviewing = $state(false);
 
   const k = $derived(list.indexOf(frame));
   const ratio = $derived(aspect(frame, frame.edit));
@@ -105,20 +108,24 @@
           {:else if holding}
             <img class="cam" src="/img/{frame.id}-m.jpg?v={frame.v}" alt="" draggable="false" />
           {:else}
-            <Pic {frame} eager />
+            {#if frame.edit && frame.edit_state === "pending"}
+              <div class="glbox" style:aspect-ratio={ratio}><Stage {frame} edit={frame.edit} /></div>
+            {:else}
+              <Pic {frame} eager />
+            {/if}
           {/if}
         {/key}
       </div>
     {/if}
     {#if frame.flag}<div class={["mark", (frame.flag === 1) && "pick", (frame.flag === -1) && "rej"]}>{frame.flag === 1 ? "picked" : "rejected"}</div>{/if}
-    {#if holding}<div class="mark cmp">camera copy, before the edit</div>{/if}
+    {#if holding}<div class="mark cmp">before the edit</div>{/if}
     {#if toast}<div class="toast">{toast}</div>{/if}
   </div>
   <div class="info">
     {#if frame.note}<span class="why">{frame.note}</span> · {/if}{frame.file} · #{frame.id}{frame.group !== null ? ` · near-duplicates ≈${frame.group}` : ""}
-    {#if frame.edit_state === "pending"}<div class="wait">Edit sent: the agent renders it from the RAF. Until then you see it drawn over the camera copy.</div>{/if}
+    {#if frame.edit_state === "pending"}<div class="wait">Edit sent: the agent renders it from the RAF. Until then you see the browser's preview of it.</div>{/if}
     {#if rendered}
-      <div class="dim">Rendered from the RAF. <button class="link" onclick={() => (comparing = !comparing)}>{comparing ? "Close compare" : "Compare with the camera ⇆"}</button></div>
+      <div class="dim">Rendered from the RAF. <button class="link" onclick={() => (comparing = !comparing)}>{comparing ? "Close compare" : "Before and after ⇆"}</button> · <button class="link" onclick={() => (reviewing = true)}>Versions</button></div>
     {/if}
   </div>
   <div class="bar">
@@ -132,6 +139,8 @@
     <button class={["pick", (frame.flag === 1) && "on"]} onclick={() => set({ flag: frame.flag === 1 ? 0 : 1 })}>✓</button>
   </div>
 </div>
+
+{#if reviewing}<Review {frame} close={() => (reviewing = false)} />{/if}
 
 <style>
   .view { position: fixed; inset: 0; background: #000; z-index: 20; display: flex; flex-direction: column; }
@@ -149,6 +158,7 @@
   .why { color: var(--fg); }
   .wait { color: var(--star); margin-top: 3px; }
   .dim { margin-top: 3px; }
+  .glbox { position: relative; width: 100%; }
   .link { background: none; border: 0; color: var(--acc); padding: 0; font-size: 13px; }
   .bar { display: grid; grid-template-columns: 56px 1fr auto 56px; align-items: center; gap: 8px; padding: 10px 12px calc(env(safe-area-inset-bottom) + 12px); }
   .bar > button { border-radius: 10px; border: 1px solid var(--line); background: var(--panel); padding: 12px 0; font-size: 18px; }

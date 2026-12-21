@@ -10,7 +10,7 @@
     "zerno": "node --experimental-strip-types --no-warnings src/cli.ts",
     "typecheck": "tsc --noEmit",
     "test": "tsc --noEmit && node --experimental-strip-types --no-warnings --test 'test/**/*.test.ts'",
-    "site:build": "vite build --config site/vite.config.ts",
+    "site:build": "node --experimental-strip-types --no-warnings site/scripts/looks.ts && vite build --config site/vite.config.ts",
     "site:dev": "vite --config site/vite.config.ts"
   },
   "devDependencies": {

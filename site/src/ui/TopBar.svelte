@@ -1,0 +1,21 @@
+<script lang="ts">
+  // TopBar: back on the left, the title in the middle, actions on the right.
+  import type { Snippet } from "svelte";
+  let { title, sub = "", back, actions }: { title: string; sub?: string; back?: () => void; actions?: Snippet } = $props();
+</script>
+
+<header class="tb">
+  <div class="side">{#if back}<button class="back" onclick={back} aria-label="Back">‹</button>{/if}</div>
+  <div class="t"><b>{title}</b>{#if sub}<span>{sub}</span>{/if}</div>
+  <div class="side r">{#if actions}{@render actions()}{/if}</div>
+</header>
+
+<style>
+  .tb { display: grid; grid-template-columns: minmax(48px, auto) 1fr minmax(48px, auto); align-items: center; gap: 8px; padding: calc(env(safe-area-inset-top) + 6px) 8px 6px; background: var(--bg); border-bottom: 1px solid var(--hair); position: sticky; top: 0; z-index: 5; }
+  .t { text-align: center; min-width: 0; }
+  .t b { display: block; font-weight: 600; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .t span { display: block; font-size: 12px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .side { display: flex; align-items: center; gap: 4px; }
+  .side.r { justify-content: flex-end; }
+  .back { background: none; border: 0; font-size: 28px; line-height: 1; padding: 4px 12px; }
+</style>
