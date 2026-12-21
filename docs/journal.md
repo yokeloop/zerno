@@ -2,6 +2,20 @@
 
 Newest first. Written by `/journal` (`.claude/skills/journal/SKILL.md`); times are UTC.
 
+## 2026-12-21
+
+### 16:01 UTC — card import, the «язык города» graffiti selection, the review site on fermi and the design of its next version
+
+**What done:** Imported the card. Collected graffiti across the whole archive for a series «язык города»: OpenRouter's Jev router sent frames to the paid Sonnet and was stopped; the free `qwen3-vl-8b` on feynman through LiteLLM sorted them instead (key in `~/.config/litellm/zerno.env`). Built the review site `https://photo.x9b.dev` (fermi, tailnet only, Svelte 5): stage 1 selections, picks and stars; stage 2 edits (turn, horizon, crop, exposure, contrast, saturation) carried into the RAF by `pnpm zerno site apply`; the phone's OwnTracks track is received at `POST /api/track`; a shutter compares the render from the RAF with the camera copy. Then designed the next version of the site on a canvas (`https://claude.ai/artifact/84hDDpBP6DPPDYzxT8bovC`): phone editor with Lightroom's basic sliders, filters, 4:5 crop, presets, versions under a shutter; desktop culling and a Lightroom-like editor with a real RGB histogram and history; lists (library, selection grid, Instagram album); a UI kit whose names become the Svelte components of `site/src/ui`.
+**Frames:** 207 new frames, catalog ids 3683–3889; DSCF5159–5162 have an unknown recipe, no calibration made. Places of the import not set yet. Graffiti: qwen marked 125 main, 108 part, 41 background; 210 looked at, selection `yazyk-goroda` on the site with 79 frames after Russia was taken out; the photographer rejected 12 there. Selection `2026-12-20-reservoir`: 10 picks, 5 rejects, 13 edits carried into the RAF with snapshots `site: before the first edit`. Catalog now 3885 frames, 189 rated, 5 picked, 122 rejected.
+**Posts:** none; the queue is empty.
+**Code:** `src/site/{store,server,client,apply}.ts`, `src/series/picks.ts`, `src/cli.ts`, `site/`, `deploy/site/compose.yml`, `test/site.test.ts`, `CLAUDE.md`, `README.md`, `docs/omaraw-calls.md`, `docs/pipeline.md`.
+**Photographer's decisions:** «убери Россию вообще, она не нужна» (for «язык города»); copies on the site only for selections asked for, tailnet only, fermi; carrying edits into the RAF by hand is fine, no timer; stay on the web, no APK; editor sliders must mean what Lightroom's mean; the crop starts at 4:5 vertical; no desktop comparison of two different frames; a preset library filled from the web plus Cyansteel 4000 from «Спектр»; history of versions under a shutter, drawn after Lightroom; lists and a UI kit. «не закрывай Bitwarden… Я сам это сделаю».
+**Gotcha worth keeping:** OmaRAW keeps edits in `engine-library.db` next to `catalog.db` — copy both for a trial (in `docs/pipeline.md`). The browser preview is drawn over the camera JPEG, which is darker, less green and less saturated than OmaRAW's base: the next version takes its copies from OmaRAW and draws in WebGL. `ls` is eza in this shell: use `find` for file lists.
+**Still open:** Cyansteel 4000 is not in OmaRAW's presets — show «Спектр · Голубой/Синий» to the photographer; frame #1064 is both rejected and 5★ — asked, no answer; places of the 207 imported frames and of 2026-12-05 (Thailand, town unknown); a backup of `site.db` proposed, no answer; 41 background-graffiti frames not looked at.
+**Next:** wait for the photographer's word on the canvas; then build in order: the UI kit in `site/src/ui`, the WebGL engine with copies from OmaRAW, the editor with Lightroom's sliders and 4:5 default (new edit schema mapped to OmaRAW modules), versions, filters and presets (`.cube` in WebGL), lists and albums, the PWA.
+**Commit:** `2f74836`, `35fc8fc`, `3296b14`, `9925982`, `ba5293b`, and the commit of this entry.
+
 ## 2026-12-20
 
 ### 12:37 UTC — zerno becomes the photo agent's workspace, with import, cull, queue and journal skills
