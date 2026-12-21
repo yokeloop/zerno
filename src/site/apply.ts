@@ -8,16 +8,24 @@
 // proportions (a positive OmaRAW angle turns the picture counterclockwise), and
 // setCrop takes fractions of the turned and levelled picture.
 
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Op } from "../omaraw.ts";
 import { param } from "../series/edit.ts";
-import type { Edit, EditRow } from "./store.ts";
+import { describe, NO_EDIT, toOmaraw, ZONES, type Base, type Edit } from "./edit.ts";
+import type { EditRow } from "./store.ts";
 
 export interface Start {
   exposure: number;
   contrast: number;
   chroma: number;
+  /** white balance and vibrance of the start; missing in starts kept before 2026-12-22 */
+  temp?: number;
+  tint?: number;
+  vibrance?: number;
+  /** the history step of the start: every apply goes back to it first; missing in old starts */
+  end?: number;
   /** the orientation OmaRAW opens the frame with (develop.crop.orientation) */
   orientation: number;
   /** the frame carried its own crop or levelling from OmaRAW: an edit without geometry leaves them */
@@ -34,50 +42,105 @@ export function readStart(inspect: any, at: string): Start {
     return p && p.enabled ? p.value : off;
   };
   const o = Number(inspect?.develop?.crop?.orientation);
+  const end = Number(inspect?.develop?.historyEnd);
   return {
     exposure: value("exposure", "exposure", 0),
     contrast: value("sigmoid", "middle_grey_contrast", 1.5),
     chroma: value("colorbalancergb", "chroma_global", 0),
+    temp: value("channelmixerrgb", "temperature", 5000),
+    tint: value("channelmixerrgb", "tint", 0),
+    vibrance: value("colorbalancergb", "vibrance", 0),
+    end: Number.isInteger(end) ? end : undefined,
     orientation: Number.isInteger(o) ? o : 0,
     ownGeometry: inspect?.develop?.crop?.enabled === true || (param(inspect, "ashift", "rotation")?.enabled === true && param(inspect, "ashift", "rotation")!.value !== 0),
     at,
   };
 }
 
-const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
+/** The start as the page needs it: what the base copy was rendered with. */
+export const baseOf = (s: Start): Base => ({ temp: s.temp ?? 5000, tint: s.tint ?? 0, contrast: s.contrast, chroma: s.chroma, vibrance: s.vibrance ?? 0 });
+
 const round = (v: number, n = 4) => Number(v.toFixed(n));
 
-/** The edit as OmaRAW values. Contrast doubles at +100 and halves at -100; saturation moves chroma by up to 0.5. */
-export function values(e: Edit, s: Start): { orientation: number | null; rotation: number; crop: [number, number, number, number]; exposure: number; contrast: number; chroma: number } {
+/** OmaRAW's orientation after the edit's quarter turns; null when the frame is mirrored and cannot be turned here. */
+export function orientationOf(e: Edit, s: Start): number | null {
   const at = CLOCKWISE.indexOf(s.orientation);
-  return {
-    orientation: e.turn === 0 ? null : at < 0 ? null : CLOCKWISE[(at + e.turn) % 4],
-    rotation: round(-e.angle, 2),
-    crop: e.crop ? [e.crop.l, e.crop.t, e.crop.r, e.crop.b] : [0, 0, 1, 1],
-    exposure: round(s.exposure + e.exposure),
-    contrast: round(clamp(s.contrast * Math.pow(2, e.contrast / 100), 0.1, 10)),
-    chroma: round(clamp(s.chroma + (e.saturation / 100) * 0.5, -1, 1)),
-  };
+  return e.turn === 0 ? s.orientation : at < 0 ? null : CLOCKWISE[(at + e.turn) % 4];
 }
 
-export function plan(e: Edit, s: Start, out: string, edge: number): Op[] {
-  const v = values(e, s);
-  const geometry = e.turn !== 0 || e.angle !== 0 || e.crop !== null || !s.ownGeometry;
-  return [
-    // the geometry is set every time, so a turn or a crop taken back on the site goes back here too
-    ...(geometry
-      ? [
-          { op: "engine.setParam", args: ["flip", "orientation", v.orientation ?? s.orientation] },
-          { op: "engine.setParam", args: ["ashift", "cropmode", 2] },
-          { op: "engine.setParam", args: ["ashift", "rotation", v.rotation] },
-          { op: "engine.setCrop", args: [...v.crop, -1, -1] },
-        ]
-      : []),
-    { op: "engine.setParam", args: ["exposure", "exposure", v.exposure] },
-    { op: "engine.setParam", args: ["sigmoid", "middle_grey_contrast", v.contrast] },
-    { op: "engine.setParam", args: ["colorbalancergb", "chroma_global", v.chroma] },
-    { op: "engine.exportJpeg", args: [out, edge, 92] },
-  ];
+/** Film tables OmaRAW knows: "fuji:<name>" → the .cube path it selects them by. */
+export function lookPaths(dir: string): Record<string, string> {
+  if (!existsSync(dir)) return {};
+  const out: Record<string, string> = {};
+  for (const f of readdirSync(dir)) {
+    const m = f.match(/^(.+?)_sRGB--[0-9a-f]+\.cube$/);
+    if (m) out[`fuji:${m[1]}`] = join(dir, f);
+  }
+  return out;
+}
+
+export const LOOKS_DIR = join(homedir(), ".local/share/omaraw/omaraw/creative-profiles");
+
+/**
+ * The OmaRAW operations for an edit. With a start that knows its history step the frame
+ * goes back to it first, so an edit replaces the last one and a control set back to zero
+ * leaves the module as the start had it. An old start (no step) sets the three values
+ * and the geometry the first version of the site moved, as it did then.
+ */
+export function plan(e: Edit, s: Start, out: string, edge: number, looks: Record<string, string> = {}): Op[] {
+  const b = baseOf(s);
+  const v = toOmaraw(e, b);
+  const legacy = s.end === undefined;
+  const ops: Op[] = [];
+  const set = (op: string, field: string, value: number) => ops.push({ op: "engine.setParam", args: [op, field, value] });
+  if (!legacy) ops.push({ op: "engine.jumpHistory", args: [s.end!] });
+  if (e.look?.key.startsWith("preset:")) ops.push({ op: "catalog.applyPreset", args: [e.look.key.slice(7)] });
+  const geometry = e.turn !== 0 || e.angle !== 0 || e.crop !== null || (legacy && !s.ownGeometry);
+  if (geometry) {
+    const crop = e.crop ? [e.crop.l, e.crop.t, e.crop.r, e.crop.b] : [0, 0, 1, 1];
+    set("flip", "orientation", orientationOf(e, s) ?? s.orientation);
+    set("ashift", "cropmode", 2);
+    set("ashift", "rotation", round(-e.angle, 2));
+    ops.push({ op: "engine.setCrop", args: [...crop, -1, -1] });
+  }
+  if (e.temp !== 0 || e.tint !== 0) {
+    set("channelmixerrgb", "temperature", v.temperature);
+    set("channelmixerrgb", "tint", v.tint);
+  }
+  if (e.exposure !== 0 || legacy) set("exposure", "exposure", round(s.exposure + v.exposure));
+  if (e.contrast !== 0 || legacy) set("sigmoid", "middle_grey_contrast", v.contrast);
+  if (v.zones.some((z) => z !== 0)) ZONES.forEach((z, i) => set("toneequal", z, v.zones[i]));
+  if (e.texture !== 0) set("diffuse", "texture", v.texture);
+  if (e.clarity !== 0) set("bilat", "detail", v.clarity);
+  if (e.dehaze !== 0) set("hazeremoval", "strength", v.dehaze);
+  if (e.vibrance !== 0) set("colorbalancergb", "vibrance", v.vibrance);
+  if (e.saturation !== 0 || legacy) set("colorbalancergb", "chroma_global", v.chroma);
+  if (e.vignette !== 0) set("vignette", "brightness", v.vignette);
+  if (e.grain !== 0) set("grain", "strength", v.grain);
+  if (e.look && !e.look.key.startsWith("preset:")) {
+    const key = e.look.key.startsWith("builtin:") ? e.look.key : looks[e.look.key];
+    if (!key) throw new Error(`no film table ${e.look.key} in ${LOOKS_DIR}`);
+    ops.push({ op: "engine.selectCreativeProfile", args: [key] });
+    set("omarawprofile", "amount", e.look.amount);
+  }
+  ops.push({ op: "engine.exportJpeg", args: [out, edge, 92] });
+  return ops;
+}
+
+/** What the base copy on the site is rendered from: the start, the whole frame, no site edit. */
+export function basePlan(s: Start | undefined, out: string, edge: number): Op[] {
+  const ops: Op[] = [];
+  if (s?.end !== undefined) ops.push({ op: "engine.jumpHistory", args: [s.end] });
+  else if (s) {
+    ops.push({ op: "engine.setParam", args: ["exposure", "exposure", s.exposure] });
+    ops.push({ op: "engine.setParam", args: ["sigmoid", "middle_grey_contrast", s.contrast] });
+    ops.push({ op: "engine.setParam", args: ["colorbalancergb", "chroma_global", s.chroma] });
+    ops.push({ op: "engine.setParam", args: ["flip", "orientation", s.orientation] });
+  }
+  ops.push({ op: "engine.setParam", args: ["ashift", "rotation", 0] });
+  ops.push({ op: "engine.setCrop", args: [0, 0, 1, 1, -1, -1] });
+  ops.push({ op: "engine.exportJpeg", args: [out, edge, 90] });
+  return ops;
 }
 
 export function startsPath(state: string): string {
@@ -104,9 +167,34 @@ export interface ApplyDeps {
   publish: (row: EditRow, exported: string) => Promise<string>;
   starts: Record<string, Start>;
   saveStarts: () => void;
+  /** film tables by key, lookPaths(LOOKS_DIR) */
+  looks?: Record<string, string>;
   dir: string;
   now: () => Date;
   out: (line: string) => void;
+}
+
+/**
+ * A start kept by the first version of the site knows no history step: put the frame
+ * back to it (the three values and the geometry that version moved), then the history
+ * step the frame is at is the start's.
+ */
+export function upgradeStart(s: Start, deps: Pick<ApplyDeps, "apply" | "inspect">, id: number): Start | null {
+  const ops: Op[] = [
+    { op: "engine.setParam", args: ["exposure", "exposure", s.exposure] },
+    { op: "engine.setParam", args: ["sigmoid", "middle_grey_contrast", s.contrast] },
+    { op: "engine.setParam", args: ["colorbalancergb", "chroma_global", s.chroma] },
+  ];
+  if (!s.ownGeometry)
+    ops.push(
+      { op: "engine.setParam", args: ["flip", "orientation", s.orientation] },
+      { op: "engine.setParam", args: ["ashift", "rotation", 0] },
+      { op: "engine.setCrop", args: [0, 0, 1, 1, -1, -1] },
+    );
+  const a = deps.apply(id, ops);
+  if (!a.ok || a.results.some((r: any) => r?.ok === false)) return null;
+  const now = readStart(deps.inspect(id), s.at);
+  return now.end === undefined ? null : { ...s, temp: now.temp, tint: now.tint, vibrance: now.vibrance, end: now.end };
 }
 
 export async function applyEdits(deps: ApplyDeps, only?: number[]): Promise<number> {
@@ -124,20 +212,34 @@ export async function applyEdits(deps: ApplyDeps, only?: number[]): Promise<numb
       deps.starts[key] = readStart(deps.inspect(row.id), deps.now().toISOString());
       deps.saveStarts();
     }
+    if (deps.starts[key].end === undefined) {
+      const up = upgradeStart(deps.starts[key], deps, row.id);
+      if (!up) {
+        deps.out(`  #${row.id}: could not put the frame back to its start — left waiting`);
+        continue;
+      }
+      deps.starts[key] = up;
+      deps.saveStarts();
+    }
     const s = deps.starts[key];
     if (row.edit.turn && !CLOCKWISE.includes(s.orientation)) deps.out(`  #${row.id}: mirrored frame (orientation ${s.orientation}), the turn is left out`);
     const exported = join(deps.dir, `${row.id}-export.jpg`);
-    const a = deps.apply(row.id, plan(row.edit, s, exported, 2400));
+    let ops: Op[];
+    try {
+      ops = plan(row.edit, s, exported, 2400, deps.looks);
+    } catch (e) {
+      deps.out(`  #${row.id}: ${(e as Error).message} — left waiting`);
+      continue;
+    }
+    rmSync(exported, { force: true });
+    const a = deps.apply(row.id, ops);
     const bad = a.results.filter((r: any) => r?.ok === false);
     if (!a.ok || bad.length || !existsSync(exported)) {
       deps.out(`  #${row.id}: OmaRAW refused ${bad.map((r: any) => `${r.op}: ${r.error ?? "?"}`).join("; ") || "the edit"} — left waiting`);
       continue;
     }
-    const v = values(row.edit, s);
     const rv = await deps.publish(row, exported);
-    deps.out(
-      `  #${row.id}: ${[row.edit.turn ? `turn ${row.edit.turn * 90}°` : "", row.edit.angle ? `horizon ${row.edit.angle > 0 ? "+" : ""}${row.edit.angle}°` : "", row.edit.crop ? "crop" : "", `exposure ${v.exposure}`, `contrast ${v.contrast}`, `chroma ${v.chroma}`].filter(Boolean).join(", ")} → render ${rv}`,
-    );
+    deps.out(`  #${row.id}: ${describe(NO_EDIT, row.edit)} → render ${rv}`);
     done++;
   }
   deps.out(`edits carried into the RAF: ${done} of ${rows.length}`);

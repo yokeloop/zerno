@@ -9,13 +9,13 @@
 //   ZERNO_TRACK_TOKEN password of the phone's OwnTracks for POST /api/track (no track without it)
 //   PORT              default 8080
 
-import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SLUG, Store, trackPoints, type SelectionIn } from "./store.ts";
 
-export const IMAGE = /^(\d+)-(s|m|r|rs)\.jpg$/;
+export const IMAGE = /^(\d+)-(s|m|r|rs)(?:-([A-Za-z0-9]+))?\.jpg$/;
 const MAX_JSON = 8 << 20;
 const MAX_IMAGE = 16 << 20;
 
@@ -38,7 +38,7 @@ export function staticDir(env: NodeJS.ProcessEnv = process.env): string {
   return existsSync(near) ? near : join(HERE, "../../site/dist");
 }
 
-const TYPES: Record<string, string> = { ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".webmanifest": "application/manifest+json" };
+const TYPES: Record<string, string> = { ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".webmanifest": "application/manifest+json", ".json": "application/json; charset=utf-8", ".html": "text/html; charset=utf-8" };
 
 function send(res: ServerResponse, code: number, body: unknown): void {
   const text = JSON.stringify(body);
@@ -78,6 +78,8 @@ export function checkSelection(x: any): SelectionIn {
     for (const k of ["w", "h", "stars"]) if (!Number.isInteger(f[k])) throw bad(`frame ${f.id} ${k}`);
     if (![-1, 0, 1].includes(f.flag)) throw bad(`frame ${f.id} flag`);
     if (f.group !== null && !Number.isInteger(f.group)) throw bad(`frame ${f.id} group`);
+    if (f.start != null && !["temp", "tint", "contrast", "chroma", "vibrance"].every((k) => typeof f.start[k] === "number")) throw bad(`frame ${f.id} start`);
+    if (f.shot != null && typeof f.shot !== "string") throw bad(`frame ${f.id} shot`);
   }
   return { slug: x.slug, title: x.title, note: typeof x.note === "string" ? x.note : "", frames: x.frames };
 }
@@ -87,6 +89,12 @@ export function createSite(opts: SiteOptions): { server: Server; store: Store } 
   const imgDir = join(opts.data, "img");
   mkdirSync(imgDir, { recursive: true });
   const store = new Store(join(opts.data, "site.db"));
+  // renders made before versions were kept become the first version of their frame
+  for (const { id, rv } of store.adoptRenders())
+    for (const k of ["r", "rs"]) {
+      const from = join(imgDir, `${id}-${k}.jpg`), to = join(imgDir, `${id}-${k}-${rv}.jpg`);
+      if (existsSync(from) && !existsSync(to) && /^[A-Za-z0-9]+$/.test(rv)) copyFileSync(from, to);
+    }
   const now = () => (opts.now ?? (() => new Date()))().toISOString().replace(/\.\d{3}Z$/, "Z");
   const dist = opts.static ?? staticDir();
 
@@ -97,7 +105,17 @@ export function createSite(opts: SiteOptions): { server: Server; store: Store } 
     const path = url.pathname;
     const m = req.method ?? "GET";
 
-    if (m === "GET" && (path === "/" || path.startsWith("/s/"))) {
+    // the page's own files at the root: the manifest, the service worker, icons, film tables
+    if (m === "GET" && /^\/(?:[A-Za-z0-9_-]+\/)?[A-Za-z0-9._-]+\.(?:webmanifest|js|png|svg|ico|json)$/.test(path) && !path.startsWith("/api/") && !path.startsWith("/assets/")) {
+      const file = join(dist, path);
+      const type = TYPES[extname(file)];
+      if (type && existsSync(file)) {
+        res.writeHead(200, { "content-type": type, "cache-control": path === "/sw.js" ? "no-cache" : "public, max-age=86400" });
+        createReadStream(file).pipe(res);
+        return;
+      }
+    }
+    if (m === "GET" && (path === "/" || /^\/(s|albums|queue|library)(\/|$)/.test(path))) {
       const index = join(dist, "index.html");
       if (!existsSync(index)) return send(res, 503, { error: "the page is not built: pnpm site:build" });
       res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
@@ -157,10 +175,16 @@ export function createSite(opts: SiteOptions): { server: Server; store: Store } 
       return send(res, 200, []);
     }
 
+    const hi = path.match(/^\/api\/history\/(\d+)$/);
+    if (m === "GET" && hi) return send(res, 200, store.history(Number(hi[1])));
+
+    // the body is the edit, or {edit, label} with what the step did
     const ed = path.match(/^\/api\/edit\/(\d+)$/);
     if (m === "PUT" && ed) {
       try {
-        return send(res, 200, store.saveEdit(Number(ed[1]), await json(req), now()));
+        const b = await json(req);
+        const wrapped = b && typeof b === "object" && "edit" in b;
+        return send(res, 200, store.saveEdit(Number(ed[1]), wrapped ? b.edit : b, now(), wrapped ? b.label : undefined));
       } catch (e) {
         if ((e as any).code) throw e;
         return send(res, 400, { error: (e as Error).message });
@@ -185,12 +209,12 @@ export function createSite(opts: SiteOptions): { server: Server; store: Store } 
         const b = await json(req);
         if (typeof b?.at !== "string" || typeof b?.rv !== "string") return send(res, 400, { error: "at and rv are required" });
         const id = Number(ap[1]);
-        for (const n of [`${id}-r.jpg`, `${id}-rs.jpg`]) if (!existsSync(join(imgDir, n))) return send(res, 409, { error: `upload ${n} first` });
-        return send(res, 200, { applied: store.markApplied(id, b.at, b.rv, now()) });
+        for (const n of [`${id}-r.jpg`, `${id}-rs.jpg`, `${id}-r-${b.rv}.jpg`, `${id}-rs-${b.rv}.jpg`]) if (!existsSync(join(imgDir, n))) return send(res, 409, { error: `upload ${n} first` });
+        return send(res, 200, { applied: store.markApplied(id, b.at, b.rv, now(), b.edit) });
       }
       const img = path.match(/^\/api\/agent\/img\/(.+)$/);
       if (m === "PUT" && img) {
-        if (!IMAGE.test(img[1])) return send(res, 400, { error: "image name is <id>-s.jpg or <id>-m.jpg" });
+        if (!IMAGE.test(img[1])) return send(res, 400, { error: "image name is <id>-<s|m|r|rs>[-<version>].jpg" });
         const buf = await body(req, MAX_IMAGE);
         if (buf.length < 4 || buf[0] !== 0xff || buf[1] !== 0xd8) return send(res, 400, { error: "not a JPEG" });
         const file = join(imgDir, img[1]);

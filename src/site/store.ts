@@ -3,6 +3,9 @@
 // selection: a frame picked in one selection is picked everywhere it shows.
 
 import { DatabaseSync } from "node:sqlite";
+import { checkEdit, describe, normalize, NO_EDIT, type Base, type Edit } from "./edit.ts";
+
+export { checkEdit, NO_EDIT, type Edit };
 
 export type Flag = -1 | 0 | 1;
 
@@ -19,6 +22,10 @@ export interface FrameIn {
   /** the catalog's own flag and stars, used only when the site has no decision yet */
   flag: Flag;
   stars: number;
+  /** the frame's start in OmaRAW's units, what the base copy was rendered with and the sliders are shown over */
+  start?: Base | null;
+  /** ISO, lens, aperture, shutter and the camera's film, one line */
+  shot?: string | null;
 }
 
 export interface SelectionIn {
@@ -39,6 +46,23 @@ export interface FrameOut extends Omit<FrameIn, "flag" | "stars"> {
   edit_state: "pending" | "applied" | null;
   /** version of the copies rendered from the RAF (<id>-r.jpg, <id>-rs.jpg), null when none */
   rv: string | null;
+  start: Base | null;
+  shot: string | null;
+}
+
+/** One step of a frame's history: the whole edit after it and what it changed. */
+export interface Step {
+  n: number;
+  label: string;
+  at: string;
+  edit: Edit;
+}
+
+/** A version: an edit the agent rendered from the RAF, kept as <id>-r-<rv>.jpg and <id>-rs-<rv>.jpg. */
+export interface Version {
+  rv: string;
+  at: string;
+  edit: Edit;
 }
 
 export interface SelectionSummary {
@@ -50,6 +74,8 @@ export interface SelectionSummary {
   picked: number;
   rejected: number;
   decided: number;
+  /** up to three frames for the library's card */
+  covers?: { id: number; v: string }[];
 }
 
 export interface Decision {
@@ -62,48 +88,6 @@ export interface Decision {
 }
 
 export const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-
-/**
- * The photographer's edit of one frame, in what the site shows: `turn` quarter turns
- * clockwise from the frame as it opens, `angle` degrees clockwise for the horizon (the
- * empty corners are cut keeping the proportions), `crop` left, top, right, bottom in
- * fractions of the turned and levelled picture, `exposure` in EV over the agent's start,
- * `contrast` and `saturation` -100..100 over it. The agent carries it into the RAF.
- */
-export interface Edit {
-  turn: number;
-  angle: number;
-  crop: { l: number; t: number; r: number; b: number } | null;
-  exposure: number;
-  contrast: number;
-  saturation: number;
-}
-
-export const NO_EDIT: Edit = { turn: 0, angle: 0, crop: null, exposure: 0, contrast: 0, saturation: 0 };
-
-export function checkEdit(x: any): Edit {
-  const num = (v: any, lo: number, hi: number, what: string) => {
-    if (typeof v !== "number" || !Number.isFinite(v) || v < lo || v > hi) throw new Error(`edit: ${what} is ${lo} to ${hi}`);
-    return v;
-  };
-  if (!x || typeof x !== "object") throw new Error("edit: not an object");
-  if (!Number.isInteger(x.turn) || x.turn < 0 || x.turn > 3) throw new Error("edit: turn is 0 to 3");
-  let crop: Edit["crop"] = null;
-  if (x.crop !== null && x.crop !== undefined) {
-    const c = x.crop;
-    const l = num(c.l, 0, 1, "crop.l"), t = num(c.t, 0, 1, "crop.t"), r = num(c.r, 0, 1, "crop.r"), b = num(c.b, 0, 1, "crop.b");
-    if (r - l < 0.05 || b - t < 0.05) throw new Error("edit: the crop is too small");
-    crop = l === 0 && t === 0 && r === 1 && b === 1 ? null : { l, t, r, b };
-  }
-  return {
-    turn: x.turn,
-    angle: num(x.angle, -45, 45, "angle"),
-    crop,
-    exposure: num(x.exposure, -3, 3, "exposure"),
-    contrast: num(x.contrast, -100, 100, "contrast"),
-    saturation: num(x.saturation, -100, 100, "saturation"),
-  };
-}
 
 export interface TrackPoint {
   /** UNIX seconds of the fix */
@@ -147,7 +131,22 @@ export class Store {
       CREATE TABLE IF NOT EXISTS edits (id INTEGER PRIMARY KEY, edit TEXT NOT NULL, at TEXT NOT NULL, state TEXT NOT NULL, applied_at TEXT);
       CREATE TABLE IF NOT EXISTS renders (id INTEGER PRIMARY KEY, rv TEXT NOT NULL, at TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS track (tst INTEGER PRIMARY KEY, lat REAL NOT NULL, lon REAL NOT NULL, acc REAL, alt REAL, got TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS steps (id INTEGER NOT NULL, n INTEGER NOT NULL, label TEXT NOT NULL, edit TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (id, n));
+      CREATE TABLE IF NOT EXISTS versions (id INTEGER NOT NULL, rv TEXT NOT NULL, edit TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (id, rv));
     `);
+    const cols = (this.db.prepare("PRAGMA table_info(frames)").all() as { name: string }[]).map((c) => c.name);
+    if (!cols.includes("start")) this.db.exec("ALTER TABLE frames ADD COLUMN start TEXT");
+    if (!cols.includes("shot")) this.db.exec("ALTER TABLE frames ADD COLUMN shot TEXT");
+  }
+
+  /** Renders made before versions were kept: each becomes a version with the edit it was made of. Returns them for the files to be copied. */
+  adoptRenders(): { id: number; rv: string }[] {
+    const old = this.db
+      .prepare("SELECT r.id, r.rv, r.at, e.edit FROM renders r LEFT JOIN edits e ON e.id = r.id WHERE NOT EXISTS (SELECT 1 FROM versions v WHERE v.id = r.id AND v.rv = r.rv)")
+      .all() as { id: number; rv: string; at: string; edit: string | null }[];
+    const ins = this.db.prepare("INSERT INTO versions (id, rv, edit, at) VALUES (?, ?, ?, ?)");
+    for (const o of old) ins.run(o.id, o.rv, JSON.stringify(normalize(o.edit ? JSON.parse(o.edit) : null)), o.at);
+    return old.map((o) => ({ id: o.id, rv: o.rv }));
   }
 
   close(): void {
@@ -162,10 +161,10 @@ export class Store {
       const old = this.db.prepare("SELECT created FROM selections WHERE slug = ?").get(sel.slug) as { created: string } | undefined;
       this.db.prepare("INSERT OR REPLACE INTO selections (slug, title, note, created) VALUES (?, ?, ?, ?)").run(sel.slug, sel.title, sel.note, old?.created ?? now);
       this.db.prepare("DELETE FROM frames WHERE sel = ?").run(sel.slug);
-      const ins = this.db.prepare("INSERT INTO frames (sel, id, pos, captured, file, place, note, grp, w, h, v) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+      const ins = this.db.prepare("INSERT INTO frames (sel, id, pos, captured, file, place, note, grp, w, h, v, start, shot) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
       const seed = this.db.prepare("INSERT OR IGNORE INTO decisions (id, flag, stars, at, source) VALUES (?, ?, ?, ?, 'catalog')");
       sel.frames.forEach((f, i) => {
-        ins.run(sel.slug, f.id, i, f.captured, f.file, f.place, f.note, f.group, f.w, f.h, f.v);
+        ins.run(sel.slug, f.id, i, f.captured, f.file, f.place, f.note, f.group, f.w, f.h, f.v, f.start ? JSON.stringify(f.start) : null, f.shot ?? null);
         if (f.flag !== 0 || f.stars !== 0) seed.run(f.id, f.flag, f.stars, now);
       });
       this.db.exec("COMMIT");
@@ -181,7 +180,7 @@ export class Store {
   }
 
   selections(): SelectionSummary[] {
-    return this.db
+    const list = this.db
       .prepare(
         `SELECT s.slug, s.title, s.note, s.created, COUNT(f.id) AS frames,
            COALESCE(SUM(d.flag = 1), 0) AS picked, COALESCE(SUM(d.flag = -1), 0) AS rejected,
@@ -190,6 +189,13 @@ export class Store {
          GROUP BY s.slug ORDER BY s.created DESC, s.slug`,
       )
       .all() as unknown as SelectionSummary[];
+    // three frames for the card in the library: picked ones first
+    const cov = this.db.prepare(
+      `SELECT f.id, f.v FROM frames f LEFT JOIN decisions d ON d.id = f.id WHERE f.sel = ? AND COALESCE(d.flag, 0) >= 0
+       ORDER BY COALESCE(d.flag, 0) DESC, COALESCE(d.stars, 0) DESC, f.pos LIMIT 3`,
+    );
+    for (const x of list) x.covers = cov.all(x.slug) as unknown as { id: number; v: string }[];
+    return list;
   }
 
   selection(slug: string): { summary: SelectionSummary; frames: FrameOut[] } | null {
@@ -197,14 +203,14 @@ export class Store {
     if (!summary) return null;
     const rows = this.db
       .prepare(
-        `SELECT f.id, f.pos, f.captured, f.file, f.place, f.note, f.grp AS "group", f.w, f.h, f.v,
+        `SELECT f.id, f.pos, f.captured, f.file, f.place, f.note, f.grp AS "group", f.w, f.h, f.v, f.start, f.shot,
            COALESCE(d.flag, 0) AS flag, COALESCE(d.stars, 0) AS stars, CASE WHEN d.source = 'site' THEN d.at END AS decided,
            e.edit AS edit, e.state AS edit_state, r.rv AS rv
          FROM frames f LEFT JOIN decisions d ON d.id = f.id LEFT JOIN edits e ON e.id = f.id LEFT JOIN renders r ON r.id = f.id
          WHERE f.sel = ? ORDER BY f.pos`,
       )
       .all(slug) as any[];
-    const frames = rows.map((r) => ({ ...r, edit: r.edit ? (JSON.parse(r.edit) as Edit) : null, edit_state: r.edit_state ?? null, rv: r.rv ?? null })) as FrameOut[];
+    const frames = rows.map((r) => ({ ...r, edit: r.edit ? normalize(JSON.parse(r.edit)) : null, edit_state: r.edit_state ?? null, rv: r.rv ?? null, start: r.start ? JSON.parse(r.start) : null, shot: r.shot ?? null })) as FrameOut[];
     return { summary, frames };
   }
 
@@ -220,12 +226,43 @@ export class Store {
     return { id, flag, stars, at: now, source: "site" };
   }
 
-  /** The photographer's edit of a frame; it waits for the agent until markApplied. */
-  saveEdit(id: number, edit: unknown, now: string): EditRow {
+  /**
+   * The photographer's edit of a frame; it waits for the agent until markApplied.
+   * Every save is a step of the frame's history; `label` says what the step did
+   * (the page knows the gesture), else it is read from the difference.
+   */
+  saveEdit(id: number, edit: unknown, now: string, label?: string): EditRow {
     if (!this.db.prepare("SELECT 1 FROM frames WHERE id = ? LIMIT 1").get(id)) throw new Error(`frame ${id} is in no selection`);
     const e = checkEdit(edit);
-    this.db.prepare("INSERT OR REPLACE INTO edits (id, edit, at, state, applied_at) VALUES (?, ?, ?, 'pending', NULL)").run(id, JSON.stringify(e), now);
-    return { id, edit: e, at: now, state: "pending" };
+    const prev = this.db.prepare("SELECT edit FROM edits WHERE id = ?").get(id) as { edit: string } | undefined;
+    const was = prev ? normalize(JSON.parse(prev.edit)) : NO_EDIT;
+    if (prev && JSON.stringify(was) === JSON.stringify(e)) {
+      const row = this.db.prepare("SELECT at, state FROM edits WHERE id = ?").get(id) as { at: string; state: "pending" | "applied" };
+      return { id, edit: e, at: row.at, state: row.state };
+    }
+    const text = (typeof label === "string" && label.trim() ? label.trim().slice(0, 120) : describe(was, e));
+    this.db.exec("BEGIN");
+    try {
+      // going back to a version already rendered needs no new render
+      const v = this.db.prepare("SELECT rv FROM versions WHERE id = ? AND edit = ? ORDER BY at DESC LIMIT 1").get(id, JSON.stringify(e)) as { rv: string } | undefined;
+      this.db.prepare("INSERT OR REPLACE INTO edits (id, edit, at, state, applied_at) VALUES (?, ?, ?, ?, ?)").run(id, JSON.stringify(e), now, v ? "applied" : "pending", v ? now : null);
+      if (v) this.db.prepare("INSERT OR REPLACE INTO renders (id, rv, at) VALUES (?, ?, ?)").run(id, v.rv, now);
+      const n = (this.db.prepare("SELECT COALESCE(MAX(n), 0) + 1 AS n FROM steps WHERE id = ?").get(id) as { n: number }).n;
+      this.db.prepare("INSERT INTO steps (id, n, label, edit, at) VALUES (?, ?, ?, ?, ?)").run(id, n, text, JSON.stringify(e), now);
+      this.db.exec("COMMIT");
+    } catch (err) {
+      this.db.exec("ROLLBACK");
+      throw err;
+    }
+    const st = (this.db.prepare("SELECT state FROM edits WHERE id = ?").get(id) as { state: "pending" | "applied" }).state;
+    return { id, edit: e, at: now, state: st };
+  }
+
+  /** The steps of a frame's edit, newest first, and the versions rendered from the RAF, newest first. */
+  history(id: number): { steps: Step[]; versions: Version[] } {
+    const steps = (this.db.prepare("SELECT n, label, edit, at FROM steps WHERE id = ? ORDER BY n DESC").all(id) as any[]).map((r) => ({ n: r.n, label: r.label, at: r.at, edit: normalize(JSON.parse(r.edit)) }));
+    const versions = (this.db.prepare("SELECT rv, edit, at FROM versions WHERE id = ? ORDER BY at DESC").all(id) as any[]).map((r) => ({ rv: r.rv, at: r.at, edit: normalize(JSON.parse(r.edit)) }));
+    return { steps, versions };
   }
 
   edits(state?: "pending" | "applied"): EditRow[] {
@@ -236,8 +273,10 @@ export class Store {
   }
 
   /** The agent carried the edit saved at `at` into the RAF and uploaded its render `rv`; a newer edit stays pending. */
-  markApplied(id: number, at: string, rv: string, now: string): boolean {
+  markApplied(id: number, at: string, rv: string, now: string, edit?: Edit): boolean {
     this.db.prepare("INSERT OR REPLACE INTO renders (id, rv, at) VALUES (?, ?, ?)").run(id, rv, now);
+    const made = edit ?? (this.db.prepare("SELECT edit FROM edits WHERE id = ?").get(id) as { edit: string } | undefined)?.edit;
+    this.db.prepare("INSERT OR REPLACE INTO versions (id, rv, edit, at) VALUES (?, ?, ?, ?)").run(id, rv, typeof made === "string" ? JSON.stringify(normalize(JSON.parse(made))) : JSON.stringify(normalize(made)), now);
     const r = this.db.prepare("UPDATE edits SET state = 'applied', applied_at = ? WHERE id = ? AND at = ?").run(now, id, at);
     return Number(r.changes) > 0;
   }

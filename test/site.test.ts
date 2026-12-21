@@ -121,68 +121,101 @@ test("series picks: the site adds picks and its other decisions take catalog pic
   assert.deepEqual(listPicks({ ...deps, site: undefined }, ["--flag", "pick"]).map((r) => r.id), [1, 2]);
 });
 
-import { applyEdits, plan, readStart, values, type Start } from "../src/site/apply.ts";
-import { checkEdit } from "../src/site/store.ts";
+import { applyEdits, basePlan, plan, readStart, type Start } from "../src/site/apply.ts";
+import { checkEdit, normalize, NO_EDIT, toOmaraw, describe as describeEdit } from "../src/site/edit.ts";
 
-const START: Start = { exposure: 3, contrast: 1.3, chroma: 0.25, orientation: 5, ownGeometry: false, at: NOW };
-const EDIT = { turn: 1, angle: -6, crop: { l: 0, t: 0.08, r: 1, b: 0.92 }, exposure: 0.5, contrast: 100, saturation: -100 };
+const START: Start = { exposure: 3, contrast: 1.3, chroma: 0.25, temp: 5000, tint: 0, vibrance: 0, end: 12, orientation: 5, ownGeometry: false, at: NOW };
+const OLD_START: Start = { exposure: 3, contrast: 1.3, chroma: 0.25, orientation: 5, ownGeometry: false, at: NOW };
+const EDIT = { ...NO_EDIT, turn: 1, angle: -6, crop: { l: 0, t: 0.08, r: 1, b: 0.92 }, exposure: 0.5, contrast: 100, saturation: -100 };
+const opsOf = (ops: { op: string; args?: unknown }[]) => ops.map((o) => [o.op, ...((o.args ?? []) as unknown[]).slice(0, 2)]);
 
-test("edit: checked on the site; a full crop is no crop", () => {
+test("edit: checked on the site; a full crop is no crop; an old edit gets the new controls at zero", () => {
   assert.deepEqual(checkEdit({ ...EDIT, crop: { l: 0, t: 0, r: 1, b: 1 } }).crop, null);
   assert.throws(() => checkEdit({ ...EDIT, turn: 4 }), /turn/);
   assert.throws(() => checkEdit({ ...EDIT, angle: 50 }), /angle/);
   assert.throws(() => checkEdit({ ...EDIT, crop: { l: 0.5, t: 0, r: 0.52, b: 1 } }), /too small/);
   assert.throws(() => checkEdit({ ...EDIT, contrast: 101 }), /contrast/);
+  assert.throws(() => checkEdit({ ...EDIT, look: { key: "lut:x", amount: 100 } }), /look/);
+  const old = checkEdit({ turn: 0, angle: 0, crop: null, exposure: 0.3, contrast: 10, saturation: 0 });
+  assert.equal(old.highlights, 0);
+  assert.equal(old.look, null);
+  assert.deepEqual(normalize({ exposure: 1 } as any).grain, 0);
+  assert.equal(describeEdit(NO_EDIT, { ...NO_EDIT, exposure: 0.4, look: { key: "fuji:classic chrome", amount: 70 } }), "Filter classic chrome 70, Exposure +0.40");
 });
 
-test("apply: the edit as OmaRAW values over the frame's start", () => {
-  const v = values(EDIT, START);
-  assert.equal(v.orientation, 3, "a quarter turn clockwise from 5 is 3");
-  assert.equal(values({ ...EDIT, turn: 3 }, START).orientation, 0);
-  assert.equal(values({ ...EDIT, turn: 0 }, START).orientation, null);
-  assert.equal(v.rotation, 6, "OmaRAW turns counterclockwise for a positive angle");
-  assert.deepEqual(v.crop, [0, 0.08, 1, 0.92]);
-  assert.equal(v.exposure, 3.5);
-  assert.equal(v.contrast, 2.6);
-  assert.equal(v.chroma, -0.25);
+test("edit: the values OmaRAW gets over the frame's start", () => {
+  const v = toOmaraw({ ...EDIT, temp: 500, tint: -10, highlights: -100, shadows: 50, clarity: 30, dehaze: 20, vibrance: 40 }, { temp: 5000, tint: 4, contrast: 1.3, chroma: 0.25, vibrance: -0.5 });
+  assert.equal(v.temperature, 5500);
+  assert.equal(v.tint, -6);
+  assert.equal(v.exposure, 0.5);
+  assert.equal(v.contrast, 2.6, "contrast doubles at +100");
+  assert.equal(v.chroma, -0.25, "saturation moves chroma by 0.5 at most");
+  assert.equal(v.vibrance, -0.1);
+  assert.equal(v.clarity, 0.3);
+  assert.equal(v.dehaze, 0.2);
+  assert.equal(v.zones.length, 9);
+  assert.ok(v.zones[6] < -0.9 && v.zones[4] > 0.4, "highlights pull the -2 EV zone, shadows lift the -4 EV zone");
+});
+
+test("apply: back to the start's history step, then only what the edit moves", () => {
   const ops = plan(EDIT, START, "/tmp/x.jpg", 2400);
-  assert.deepEqual(ops.map((o) => [o.op, ...((o.args ?? []) as unknown[]).slice(0, 2)]), [
+  assert.deepEqual(opsOf(ops), [
+    ["engine.jumpHistory", 12],
     ["engine.setParam", "flip", "orientation"], ["engine.setParam", "ashift", "cropmode"], ["engine.setParam", "ashift", "rotation"],
     ["engine.setCrop", 0, 0.08], ["engine.setParam", "exposure", "exposure"], ["engine.setParam", "sigmoid", "middle_grey_contrast"],
     ["engine.setParam", "colorbalancergb", "chroma_global"], ["engine.exportJpeg", "/tmp/x.jpg", 2400],
   ]);
-  const light = { turn: 0, angle: 0, crop: null, exposure: 0, contrast: 20, saturation: 0 };
-  assert.equal(plan(light, { ...START, ownGeometry: true }, "/x", 1).some((o) => o.op === "engine.setCrop"), false, "the photographer's own crop stays");
-  assert.equal(plan(light, START, "/x", 1).some((o) => o.op === "engine.setCrop"), true, "a crop taken back on the site goes back");
+  assert.equal((ops[1].args as unknown[])[2], 3, "a quarter turn clockwise from 5 is 3");
+  assert.equal((ops[3].args as unknown[])[2], 6, "OmaRAW turns counterclockwise for a positive angle");
+  assert.equal((ops[5].args as unknown[])[2], 3.5);
+  const light = { ...NO_EDIT, contrast: 20 };
+  assert.equal(plan(light, START, "/x", 1).some((o) => o.op === "engine.setCrop"), false, "without geometry the start's geometry stays");
+  const look = plan({ ...NO_EDIT, look: { key: "fuji:astia", amount: 80 } }, START, "/x", 1, { "fuji:astia": "/p/astia.cube" });
+  assert.deepEqual(opsOf(look).slice(1, 3), [["engine.selectCreativeProfile", "/p/astia.cube"], ["engine.setParam", "omarawprofile", "amount"]]);
+  assert.deepEqual(opsOf(plan({ ...NO_EDIT, look: { key: "preset:Спектр · Синий", amount: 100 } }, START, "/x", 1)).slice(0, 2), [["engine.jumpHistory", 12], ["catalog.applyPreset", "Спектр · Синий"]]);
+  assert.throws(() => plan({ ...NO_EDIT, look: { key: "fuji:nope", amount: 100 } }, START, "/x", 1, {}), /no film table/);
+  const zones = plan({ ...NO_EDIT, shadows: 40 }, START, "/x", 1).filter((o) => (o.args as unknown[])?.[0] === "toneequal");
+  assert.equal(zones.length, 9);
+});
+
+test("apply: an old start without a history step sets the three values and the geometry, as the first site did", () => {
+  const light = { ...NO_EDIT, contrast: 20 };
+  assert.equal(plan(light, { ...OLD_START, ownGeometry: true }, "/x", 1).some((o) => o.op === "engine.setCrop"), false, "the photographer's own crop stays");
+  assert.equal(plan(light, OLD_START, "/x", 1).some((o) => o.op === "engine.setCrop"), true, "a crop taken back on the site goes back");
+  assert.equal(plan(light, OLD_START, "/x", 1).some((o) => o.op === "engine.jumpHistory"), false);
+  assert.deepEqual(opsOf(basePlan(START, "/b.jpg", 1600)), [["engine.jumpHistory", 12], ["engine.setParam", "ashift", "rotation"], ["engine.setCrop", 0, 0], ["engine.exportJpeg", "/b.jpg", 1600]]);
+  assert.deepEqual(opsOf(basePlan(undefined, "/b.jpg", 1600)).map((o) => o[0]), ["engine.setParam", "engine.setCrop", "engine.exportJpeg"]);
 });
 
 test("apply: the start is read once, from enabled rows only", () => {
-  const inspect = { develop: { crop: { enabled: false, orientation: 6 }, params: [
+  const inspect = { develop: { historyEnd: 7, crop: { enabled: false, orientation: 6 }, params: [
     { op: "exposure", field: "exposure", value: 3, enabled: true },
     { op: "sigmoid", field: "middle_grey_contrast", value: 1.8, enabled: true },
     { op: "colorbalancergb", field: "chroma_global", value: 0.4, enabled: false },
+    { op: "channelmixerrgb", field: "temperature", value: 4300, enabled: true },
     { op: "ashift", field: "rotation", value: 2, enabled: true },
   ] } };
-  assert.deepEqual(readStart(inspect, NOW), { exposure: 3, contrast: 1.8, chroma: 0, orientation: 6, ownGeometry: true, at: NOW });
+  assert.deepEqual(readStart(inspect, NOW), { exposure: 3, contrast: 1.8, chroma: 0, temp: 4300, tint: 0, vibrance: 0, end: 7, orientation: 6, ownGeometry: true, at: NOW });
 });
 
 test("apply: snapshot and start once per frame, the render goes out, a refusal leaves the edit waiting", async () => {
   const dir = mkdtempSync(join(tmpdir(), "zerno-apply-"));
   const calls: string[] = [];
-  const starts: Record<string, Start> = {};
+  const starts: Record<string, Start> = { "3": OLD_START };
   const rows = [
     { id: 1, edit: EDIT, at: "a", state: "pending" as const },
     { id: 2, edit: EDIT, at: "b", state: "pending" as const },
+    { id: 3, edit: EDIT, at: "c", state: "pending" as const },
   ];
   const lines: string[] = [];
   const n = await applyEdits({
     pending: async () => rows,
-    inspect: (id) => (calls.push(`inspect ${id}`), { develop: { crop: { orientation: 5 }, params: [] } }),
+    inspect: (id) => (calls.push(`inspect ${id}`), { develop: { historyEnd: 20 + id, crop: { orientation: 5 }, params: [] } }),
     apply: (id, ops) => {
       calls.push(`apply ${id}`);
-      if (id === 2) return { ok: true, results: [{ ok: false, op: "engine.setCrop", error: "no" }] };
-      const out = (ops.at(-1)!.args as unknown[])[0] as string;
-      writeFileSync(out, "jpeg");
+      if (id === 2 && ops.at(-1)!.op === "engine.exportJpeg") return { ok: true, results: [{ ok: false, op: "engine.setCrop", error: "no" }] };
+      const last = ops.at(-1)!;
+      if (last.op === "engine.exportJpeg") writeFileSync((last.args as unknown[])[0] as string, "jpeg");
       return { ok: true, results: [] };
     },
     snapshot: (id) => calls.push(`snapshot ${id}`),
@@ -193,10 +226,17 @@ test("apply: snapshot and start once per frame, the render goes out, a refusal l
     now: () => new Date(NOW),
     out: (l) => lines.push(l),
   });
-  assert.equal(n, 1);
-  assert.deepEqual(calls, ["snapshot 1", "inspect 1", "save", "apply 1", "publish 1", "snapshot 2", "inspect 2", "save", "apply 2"]);
+  assert.equal(n, 2);
+  assert.deepEqual(calls, [
+    "snapshot 1", "inspect 1", "save", "apply 1", "publish 1",
+    "snapshot 2", "inspect 2", "save", "apply 2",
+    "apply 3", "inspect 3", "save", "apply 3", "publish 3",
+  ]);
   assert.match(lines.join("\n"), /#2: OmaRAW refused engine.setCrop: no — left waiting/);
-  assert.deepEqual(Object.keys(starts), ["1", "2"]);
+  assert.deepEqual(Object.keys(starts).sort(), ["1", "2", "3"]);
+  assert.equal(starts["1"].end, 21);
+  assert.equal(starts["3"].end, 23, "an old start learns its history step after the frame is put back to it");
+  assert.equal(starts["3"].exposure, 3, "and keeps its values");
 });
 
 test("server: an edit waits until the agent marks the same version applied", async () => {
@@ -214,13 +254,20 @@ test("server: an edit waits until the agent marks the same version applied", asy
     assert.deepEqual(waiting.map((e: any) => e.id), [6]);
     r = await fetch(`${site.url}/api/agent/edits/6/applied`, { method: "POST", headers: auth, body: JSON.stringify({ at: saved.at, rv: "r1" }) });
     assert.equal(r.status, 409, "the render must be uploaded first");
-    for (const n of ["6-r.jpg", "6-rs.jpg"]) await fetch(`${site.url}/api/agent/img/${n}`, { method: "PUT", headers: auth, body: JPEG });
+    for (const n of ["6-r.jpg", "6-rs.jpg", "6-r-r1.jpg", "6-rs-r1.jpg"]) await fetch(`${site.url}/api/agent/img/${n}`, { method: "PUT", headers: auth, body: JPEG });
     r = await fetch(`${site.url}/api/agent/edits/6/applied`, { method: "POST", headers: auth, body: JSON.stringify({ at: "older", rv: "r1" }) });
     assert.deepEqual(await r.json(), { applied: false }, "an older version does not close a newer edit");
     r = await fetch(`${site.url}/api/agent/edits/6/applied`, { method: "POST", headers: auth, body: JSON.stringify({ at: saved.at, rv: "r1" }) });
     assert.deepEqual(await r.json(), { applied: true });
     const f = (await (await fetch(`${site.url}/api/selections/e`)).json()).frames[0];
     assert.deepEqual([f.edit_state, f.rv, f.edit.angle], ["applied", "r1", -6]);
+    // every save is a step; a render is a version
+    await fetch(`${site.url}/api/edit/6`, { method: "PUT", body: JSON.stringify({ edit: { ...EDIT, exposure: 1 }, label: "Exposure +1.00" }) });
+    await fetch(`${site.url}/api/edit/6`, { method: "PUT", body: JSON.stringify({ edit: { ...EDIT, exposure: 1 }, label: "same again" }) });
+    const h = await (await fetch(`${site.url}/api/history/6`)).json();
+    assert.deepEqual(h.steps.map((x: any) => x.label), ["Exposure +1.00", "Rotate, Straighten -6.0°, Crop, Saturation −100, Exposure +0.50, Contrast +100"], "newest first; the same edit again is no step");
+    assert.deepEqual(h.versions.map((x: any) => [x.rv, x.edit.exposure]), [["r1", 0.5]]);
+    assert.equal((await fetch(`${site.url}/img/6-r-r1.jpg`)).status, 200);
   } finally {
     await site.close();
   }
@@ -264,4 +311,31 @@ test("track: OwnTracks points need the password, only locations are kept", async
   } finally {
     await new Promise<void>((r) => server.close(() => r()));
   }
+});
+
+import { baseKey, shotLine } from "../src/site/base.ts";
+
+test("base: what makes a base copy out of date; the shot in one line", () => {
+  assert.equal(baseKey(undefined, 4), "r:4");
+  assert.equal(baseKey(START, 9), baseKey(START, 1), "a frame the site edited keeps its base while its start stays");
+  assert.notEqual(baseKey(START, 1), baseKey({ ...START, end: 13 }, 1));
+  assert.equal(shotLine({ ISO: 500, FocalLength: "23.0 mm", FNumber: 2, ExposureTime: "1/10000", FilmMode: "F2/Classic Negative" }), "ISO 500 · 23 mm · f/2 · 1/10000 s · Classic Negative");
+  assert.equal(shotLine({}), null);
+});
+
+test("store: going back to a rendered version needs no new render", () => {
+  const dir = mkdtempSync(join(tmpdir(), "zerno-store-"));
+  const s = new Store(join(dir, "site.db"));
+  s.putSelection({ slug: "v", title: "V", note: "", frames: [{ ...frame(8), start: { temp: 5000, tint: 0, contrast: 1.5, chroma: 0, vibrance: 0 }, shot: "ISO 200" }] }, NOW);
+  const one = { ...NO_EDIT, exposure: 0.5 };
+  const first = s.saveEdit(8, one, "a");
+  s.markApplied(8, first.at, "rv1", "b");
+  assert.equal(s.saveEdit(8, { ...NO_EDIT, exposure: 1 }, "c").state, "pending");
+  const back = s.saveEdit(8, one, "d", "Back to v1");
+  assert.equal(back.state, "applied");
+  const f = s.selection("v")!.frames[0];
+  assert.deepEqual([f.rv, f.edit_state, f.shot, f.start?.temp], ["rv1", "applied", "ISO 200", 5000]);
+  assert.deepEqual(s.history(8).steps.map((x) => x.label), ["Back to v1", "Exposure +1.00", "Exposure +0.50"]);
+  assert.equal(s.selections()[0].covers?.[0].id, 8);
+  s.close();
 });

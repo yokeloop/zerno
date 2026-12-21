@@ -49,7 +49,7 @@ pnpm zerno --help
 
 Commands that work:
 
-- `site push|pull|list|rm|deploy` — the review site on fermi (`https://photo.x9b.dev`, tailnet only): selections of JPEG copies out, the photographer's picks and stars back;
+- `site push|pull|apply|list|rm|deploy` — the review site on fermi (`https://photo.x9b.dev`, tailnet only, installable on the phone): selections of JPEG copies (OmaRAW's render of each frame's start) out, the photographer's picks, stars and edits (Lightroom's basic controls, filters, crop 4:5) back into the RAF;
 - `queue` — approved and queued posts, locally and in the bucket;
 - `status [<post>]` — the table of posts or one post;
 - `check <post>` — frames, caption and post.json against Instagram's limits;

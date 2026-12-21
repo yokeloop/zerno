@@ -283,3 +283,37 @@ first, then `ashift` levels: a positive `rotation` turns the picture countercloc
 `cropmode` 2 cuts the empty corners keeping the proportions. `engine.setCrop` takes fractions
 of the turned and levelled picture: `[0, 0.5, 1, 1]` after `rotation` 8 gave the lower half of
 the levelled picture. `site apply` takes about 15 s a frame with a 2400 px export.
+
+## 14. apply — back to a history step, values of many frames, film tables (measured 2026-12-21)
+
+On a copy of the catalog (`~/.cache/zerno/omtest2`):
+
+```json
+{"photo": 3849, "ops": [
+  {"op": "engine.jumpHistory", "args": [107]},
+  {"op": "engine.setParam", "args": ["vignette", "brightness", -0.5]},
+  {"op": "engine.exportJpeg", "args": ["/tmp/j.jpg", 400, 85]}]}
+```
+
+What `zerno site apply` relies on: `engine.jumpHistory` takes the step `historyEnd` of
+`inspect` named; the frame is then exactly as it was at that step, and the next change
+cuts the steps after it (history 109 → jump to 107 → one change → 108 steps). So every
+apply goes back to the frame's start first and the site's edit replaces the last one.
+`engine.setParam` on a module that is off switches it on.
+
+```json
+{"ops": [
+  {"op": "engine.currentValues", "args": [false], "photo": 3700},
+  {"op": "engine.exportJpeg", "args": ["/tmp/3700.jpg", 1600, 90], "photo": 3700},
+  {"op": "engine.currentValues", "args": [false], "photo": 3701}]}
+```
+
+Each op names its own `photo`, so one OmaRAW process serves many frames: its start-up
+costs about 2 s, a 1600 px render about 6 s. `engine.currentValues` answers in `result`
+with the same `{op, field, value, enabled}` rows as `develop.params` of `inspect`.
+The film tables: `engine.selectCreativeProfile` takes `builtin:<n>` or the path of an
+imported `.cube` (`~/.local/share/omaraw/omaraw/creative-profiles/<name>_sRGB--<hash>.cube`),
+`omarawprofile` / `amount` 0–200 sets its strength; `catalog.applyPreset` takes a preset's name.
+
+One OmaRAW process at a time on einstein, whichever catalog: a second one answers
+`Its Develop data is already open in another OmaRAW window.` even on a copy.

@@ -50,7 +50,8 @@ import { runImport, type ImportState } from "./import/run.ts";
 import { catalogPath, openOmaraw, preflight as omarawPreflight, stopLine } from "./omaraw.ts";
 import { openCatalog } from "./series/catalog.ts";
 import { runSeries } from "./series/command.ts";
-import { applyEdits, readStarts, startsPath, writeStarts } from "./site/apply.ts";
+import { applyEdits, LOOKS_DIR, lookPaths, readStarts, startsPath, writeStarts } from "./site/apply.ts";
+import { makeBases } from "./site/base.ts";
 import { cacheDir as siteCacheDir, checkRequest, findTools, listSelections as siteList, mirrorPath, pendingEdits, publishRender, pull as sitePull, push as sitePush, readCatalog, readMirror, removeSelection as siteRemove, siteConfig, sitePicks } from "./site/client.ts";
 import type { SitePicks } from "./series/picks.ts";
 import { takenDates } from "./series/taken.ts";
@@ -182,7 +183,7 @@ The review site (tailnet only, ZERNO_SITE_URL in ~/.config/zerno/site.env with Z
                ~/.local/state/zerno/site-starts.json, a snapshot before the first one; the render goes back to the site;
   list         the selections on the site with their counts;
   rm <slug>    takes a selection off the site; the decisions and the copies stay;
-  deploy       builds the page (pnpm site:build), copies src/site/{server.ts,store.ts} and site/dist to
+  deploy       builds the page (pnpm site:build), copies src/site/{server.ts,store.ts,edit.ts} and site/dist to
                /srv/zerno-site/app on fermi and restarts the
                container of the Dokploy stack zerno/site (deploy/site/compose.yml).
 Only the copies of the frames named leave einstein, never a raw file.`,
@@ -660,7 +661,14 @@ async function cmdSite(sub: string | undefined, arg: string | undefined, rest: s
   switch (sub) {
     case "push": {
       if (!arg) fail(`<file> is required\n\n${HELP.site}`, 2);
-      await sitePush(checkRequest(JSON.parse(readFileSync(arg!, "utf8"))), cfg);
+      // the base copies come from OmaRAW (src/site/base.ts): one OmaRAW process at a time
+      const o = openOmaraw();
+      omarawPreflight(o);
+      const tools = findTools();
+      const starts = readStarts(startsPath(dirname(mirrorPath())));
+      await sitePush(checkRequest(JSON.parse(readFileSync(arg!, "utf8"))), cfg, {
+        bases: (frames) => makeBases(frames, { catalog: o.catalog, dir: siteCacheDir(), starts, exiftool: tools.exiftool, magick: tools.magick, out: (l) => console.log(l) }),
+      });
       return true;
     }
     case "pull": {
@@ -705,6 +713,7 @@ async function cmdSite(sub: string | undefined, arg: string | undefined, rest: s
           publish: (row, exported) => publishRender(cfg, row, exported, dir, tools),
           starts,
           saveStarts: () => writeStarts(sp, starts),
+          looks: lookPaths(LOOKS_DIR),
           dir,
           now: () => new Date(),
           out: (l) => console.log(l),
@@ -719,7 +728,7 @@ async function cmdSite(sub: string | undefined, arg: string | undefined, rest: s
       const port = process.env.ZERNO_SITE_SSH_PORT || "49222";
       const here = dirname(fileURLToPath(import.meta.url));
       execFileSync("pnpm", ["site:build"], { stdio: ["ignore", "ignore", "inherit"], cwd: join(here, "..") });
-      const files = ["server.ts", "store.ts"].map((f) => join(here, "site", f));
+      const files = ["server.ts", "store.ts", "edit.ts"].map((f) => join(here, "site", f));
       execFileSync("rsync", ["-a", "-e", `ssh -p ${port}`, ...files, `${host}:/srv/zerno-site/app/`], { stdio: "inherit" });
       execFileSync("rsync", ["-a", "--delete", "-e", `ssh -p ${port}`, join(here, "../site/dist/"), `${host}:/srv/zerno-site/app/dist/`], { stdio: "inherit" });
       execFileSync("ssh", ["-p", port, host, "docker restart $(docker ps -q --filter name=zerno-site) >/dev/null"], { stdio: "inherit" });

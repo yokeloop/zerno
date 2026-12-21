@@ -79,3 +79,6 @@ Only for a new recipe, and short: stop at a good result. While the card is in, p
 - zsh: a variable holding a list is not split into words (use an array); a glob with no match aborts the whole command.
 
 - The Develop edits are not in `catalog.db` but in `engine-library.db` next to it. A copy of the catalog for a trial needs both files; a copy of `catalog.db` alone opens every frame at OmaRAW's defaults (exposure 0.7, contrast 1.5), which looks like lost start values and is not.
+- One OmaRAW process at a time on the laptop, whatever the catalog: a headless call on a sandbox copy answers "Its Develop data is already open in another OmaRAW window" while another one runs. Run calibration renders and `site push` one after the other.
+- An OmaRAW process starts in about 2 s; give `apply` many frames at once (each op names its `photo`) instead of one call per frame.
+- `pnpm site:dev` stops serving a folder of `site/public/` that is deleted and made again under it; replace the files inside, not the folder.

@@ -15,6 +15,7 @@ import { extname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { readEnvFile, requireKeys } from "../config.ts";
 import { catalogPath } from "../omaraw.ts";
+import type { Base } from "./edit.ts";
 import { SLUG, type Decision, type EditRow, type FrameIn, type SelectionIn } from "./store.ts";
 
 export const SIZES = { s: { edge: 400, quality: 75 }, m: { edge: 1600, quality: 80 } } as const;
@@ -139,7 +140,7 @@ export function makeCopies(f: CatalogFrame, dir: string, tools: Tools): { w: num
   return { w, h, v };
 }
 
-export function buildSelection(req: Request, cat: Map<number, CatalogFrame>, copies: Map<number, { w: number; h: number; v: string }>): SelectionIn {
+export function buildSelection(req: Request, cat: Map<number, CatalogFrame>, copies: Map<number, { w: number; h: number; v: string; start?: Base; shot?: string | null }>): SelectionIn {
   const frames: FrameIn[] = req.frames.map((r) => {
     const c = cat.get(r.id)!;
     const k = copies.get(r.id)!;
@@ -155,6 +156,8 @@ export function buildSelection(req: Request, cat: Map<number, CatalogFrame>, cop
       v: k.v,
       flag: (c.flag === 1 ? 1 : c.flag === -1 ? -1 : 0) as FrameIn["flag"],
       stars: Math.max(0, Math.min(5, c.rating)),
+      ...(k.start ? { start: k.start } : {}),
+      ...(k.shot !== undefined ? { shot: k.shot } : {}),
     };
   });
   return { slug: req.slug, title: req.title, note: req.note ?? "", frames };
@@ -169,20 +172,28 @@ async function call(cfg: SiteConfig, method: string, path: string, body?: BodyIn
   return text ? JSON.parse(text) : null;
 }
 
-export async function push(req: Request, cfg: SiteConfig, opts: { catalog?: string; dir?: string; tools?: Tools; out?: (s: string) => void; fetch?: Fetch } = {}): Promise<SelectionIn> {
+export async function push(
+  req: Request,
+  cfg: SiteConfig,
+  opts: { catalog?: string; dir?: string; tools?: Tools; out?: (s: string) => void; fetch?: Fetch; bases?: (frames: { id: number; path: string }[]) => Map<number, { w: number; h: number; v: string; start: Base; shot: string | null }> } = {},
+): Promise<SelectionIn> {
   const out = opts.out ?? console.log;
   const dir = opts.dir ?? cacheDir();
   const tools = opts.tools ?? findTools();
   const cat = readCatalog(req.frames.map((f) => f.id), opts.catalog);
   const lost = req.frames.filter((f) => !cat.has(f.id)).map((f) => f.id);
   if (lost.length) throw new Error(`not in the catalog: ${lost.join(", ")}`);
-  const copies = new Map<number, { w: number; h: number; v: string }>();
+  const copies = new Map<number, { w: number; h: number; v: string; start?: Base; shot?: string | null }>();
   let made = 0;
-  for (const f of req.frames) {
-    const had = existsSync(join(dir, `${f.id}-m.jpg`));
-    copies.set(f.id, makeCopies(cat.get(f.id)!, dir, tools));
-    if (!had && ++made % 25 === 0) out(`  copies: ${made} made`);
-  }
+  if (opts.bases) {
+    // OmaRAW's render of each frame's start: what the page develops the edit over
+    for (const [id, b] of opts.bases(req.frames.map((f) => ({ id: f.id, path: cat.get(f.id)!.path })))) copies.set(id, b);
+  } else
+    for (const f of req.frames) {
+      const had = existsSync(join(dir, `${f.id}-m.jpg`));
+      copies.set(f.id, makeCopies(cat.get(f.id)!, dir, tools));
+      if (!had && ++made % 25 === 0) out(`  copies: ${made} made`);
+    }
   // name -> bytes on the site; a copy made again on einstein differs in size and goes up again
   const have: Record<string, number> = await call(cfg, "GET", "/api/agent/images", undefined, undefined, opts.fetch);
   let sent = 0;
@@ -239,8 +250,13 @@ export async function publishRender(cfg: SiteConfig, row: EditRow, exported: str
     renameSync(`${file}.tmp.jpg`, file);
   }
   const rv = createHash("sha1").update(readFileSync(join(dir, `${row.id}-r.jpg`))).digest("hex").slice(0, 10);
-  for (const [name] of names) await call(cfg, "PUT", `/api/agent/img/${name}`, new Uint8Array(readFileSync(join(dir, name))), "image/jpeg", f);
-  await call(cfg, "POST", `/api/agent/edits/${row.id}/applied`, JSON.stringify({ at: row.at, rv }), "application/json", f);
+  // the latest render under its plain name, and every render under its version for the history
+  for (const [name] of names) {
+    const bytes = new Uint8Array(readFileSync(join(dir, name)));
+    await call(cfg, "PUT", `/api/agent/img/${name}`, bytes, "image/jpeg", f);
+    await call(cfg, "PUT", `/api/agent/img/${name.replace(/\.jpg$/, `-${rv}.jpg`)}`, bytes, "image/jpeg", f);
+  }
+  await call(cfg, "POST", `/api/agent/edits/${row.id}/applied`, JSON.stringify({ at: row.at, rv, edit: row.edit }), "application/json", f);
   return rv;
 }
 
