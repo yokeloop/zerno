@@ -1,6 +1,6 @@
 {
-  "name": "zerno",
-  "short_name": "zerno",
+  "name": "grain",
+  "short_name": "grain",
   "description": "The photographer's selections, picks and edits; the agent renders them from the RAF.",
   "start_url": "/",
   "scope": "/",
