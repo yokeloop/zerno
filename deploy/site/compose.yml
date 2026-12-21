@@ -3,7 +3,8 @@
 # data: /srv/zerno-site/data (site.db, img/). No published port: Traefik reaches
 # the container over dokploy-network; the route is tailnet only (DNS record
 # photo.x9b.dev -> 100.96.179.125 and the tailnet-only middleware, both needed).
-# ZERNO_SITE_TOKEN comes from the stack's environment in Dokploy, never from git.
+# ZERNO_SITE_TOKEN and ZERNO_TRACK_TOKEN (the phone's OwnTracks password) come
+# from the stack's environment in Dokploy, never from git.
 services:
   site:
     image: node:26-alpine
@@ -14,6 +15,7 @@ services:
     environment:
       ZERNO_SITE_DATA: /data
       ZERNO_SITE_TOKEN: ${ZERNO_SITE_TOKEN}
+      ZERNO_TRACK_TOKEN: ${ZERNO_TRACK_TOKEN}
       PORT: "8080"
     volumes:
       - /srv/zerno-site/app:/app:ro

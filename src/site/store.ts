@@ -105,6 +105,25 @@ export function checkEdit(x: any): Edit {
   };
 }
 
+export interface TrackPoint {
+  /** UNIX seconds of the fix */
+  tst: number;
+  lat: number;
+  lon: number;
+  /** accuracy in metres */
+  acc?: number | null;
+  alt?: number | null;
+}
+
+/** The location messages of an OwnTracks POST (one object or a list); everything else is left out. */
+export function trackPoints(body: unknown): TrackPoint[] {
+  const items = Array.isArray(body) ? body : [body];
+  const ok = (v: unknown, lo: number, hi: number) => typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi;
+  return items
+    .filter((m: any) => m?._type === "location" && ok(m.lat, -90, 90) && ok(m.lon, -180, 180) && Number.isInteger(m.tst) && m.tst > 1e9)
+    .map((m: any) => ({ tst: m.tst, lat: m.lat, lon: m.lon, acc: typeof m.acc === "number" ? m.acc : null, alt: typeof m.alt === "number" ? m.alt : null }));
+}
+
 export interface EditRow {
   id: number;
   edit: Edit;
@@ -127,6 +146,7 @@ export class Store {
       CREATE TABLE IF NOT EXISTS decisions (id INTEGER PRIMARY KEY, flag INTEGER NOT NULL, stars INTEGER NOT NULL, at TEXT NOT NULL, source TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS edits (id INTEGER PRIMARY KEY, edit TEXT NOT NULL, at TEXT NOT NULL, state TEXT NOT NULL, applied_at TEXT);
       CREATE TABLE IF NOT EXISTS renders (id INTEGER PRIMARY KEY, rv TEXT NOT NULL, at TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS track (tst INTEGER PRIMARY KEY, lat REAL NOT NULL, lon REAL NOT NULL, acc REAL, alt REAL, got TEXT NOT NULL);
     `);
   }
 
@@ -220,6 +240,16 @@ export class Store {
     this.db.prepare("INSERT OR REPLACE INTO renders (id, rv, at) VALUES (?, ?, ?)").run(id, rv, now);
     const r = this.db.prepare("UPDATE edits SET state = 'applied', applied_at = ? WHERE id = ? AND at = ?").run(now, id, at);
     return Number(r.changes) > 0;
+  }
+
+  /** A point of the photographer's track (OwnTracks); a second point of the same second replaces the first. */
+  addPoint(p: TrackPoint, now: string): void {
+    this.db.prepare("INSERT OR REPLACE INTO track (tst, lat, lon, acc, alt, got) VALUES (?, ?, ?, ?, ?, ?)").run(p.tst, p.lat, p.lon, p.acc ?? null, p.alt ?? null, now);
+  }
+
+  /** Points between two UNIX times, inclusive, in time order. */
+  track(from: number, to: number): TrackPoint[] {
+    return this.db.prepare("SELECT tst, lat, lon, acc, alt FROM track WHERE tst BETWEEN ? AND ? ORDER BY tst").all(from, to) as unknown as TrackPoint[];
   }
 
   /** Decisions the photographer made on the site, for the agent's mirror on einstein. */

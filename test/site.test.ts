@@ -245,3 +245,23 @@ test("server: the built page and its assets", async () => {
     await new Promise<void>((r) => server.close(() => r()));
   }
 });
+
+test("track: OwnTracks points need the password, only locations are kept", async () => {
+  const data = mkdtempSync(join(tmpdir(), "zerno-site-"));
+  const { server } = createSite({ data, token: "t", trackToken: "pw", static: data });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const basic = (p: string) => ({ authorization: `Basic ${Buffer.from(`phone:${p}`).toString("base64")}` });
+  try {
+    const loc = { _type: "location", lat: 7.88, lon: 98.39, tst: 1766300000, acc: 12, tid: "ph" };
+    assert.equal((await fetch(`${url}/api/track`, { method: "POST", headers: basic("no"), body: JSON.stringify(loc) })).status, 401);
+    let r = await fetch(`${url}/api/track`, { method: "POST", headers: basic("pw"), body: JSON.stringify(loc) });
+    assert.deepEqual([r.status, await r.json()], [200, []]);
+    await fetch(`${url}/api/track`, { method: "POST", headers: basic("pw"), body: JSON.stringify([{ _type: "card", name: "x" }, { ...loc, tst: 1766303600, lat: 7.9 }, { _type: "location", lat: 200, lon: 0, tst: 1766300001 }]) });
+    assert.equal((await fetch(`${url}/api/track`, { method: "POST", headers: basic("pw"), body: "" })).status, 200, "an empty post is fine");
+    const pts = await (await fetch(`${url}/api/agent/track?from=1766299999&to=1766400000`, { headers: { authorization: "Bearer t" } })).json();
+    assert.deepEqual(pts.map((p: any) => [p.tst, p.lat]), [[1766300000, 7.88], [1766303600, 7.9]]);
+  } finally {
+    await new Promise<void>((r) => server.close(() => r()));
+  }
+});

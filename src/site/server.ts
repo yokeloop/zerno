@@ -6,13 +6,14 @@
 //   ZERNO_SITE_DATA   folder of site.db and img/ (default ./site-data)
 //   ZERNO_SITE_STATIC folder of the built page (default dist/ next to this file, else site/dist)
 //   ZERNO_SITE_TOKEN  bearer token of the agent's writes (required)
+//   ZERNO_TRACK_TOKEN password of the phone's OwnTracks for POST /api/track (no track without it)
 //   PORT              default 8080
 
 import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { SLUG, Store, type SelectionIn } from "./store.ts";
+import { SLUG, Store, trackPoints, type SelectionIn } from "./store.ts";
 
 export const IMAGE = /^(\d+)-(s|m|r|rs)\.jpg$/;
 const MAX_JSON = 8 << 20;
@@ -21,6 +22,8 @@ const MAX_IMAGE = 16 << 20;
 export interface SiteOptions {
   data: string;
   token: string;
+  /** password of the phone's OwnTracks (HTTP Basic, any user name); without it the track is off */
+  trackToken?: string;
   now?: () => Date;
   /** folder of the built page (index.html, assets/) */
   static?: string;
@@ -136,6 +139,24 @@ export function createSite(opts: SiteOptions): { server: Server; store: Store } 
       }
     }
 
+    // the phone's track: OwnTracks in HTTP mode, Basic auth with the track password
+    if (m === "POST" && path === "/api/track") {
+      const basic = (req.headers.authorization ?? "").match(/^Basic (.+)$/);
+      const pass = basic ? Buffer.from(basic[1], "base64").toString("utf8").split(":").slice(1).join(":") : "";
+      if (!opts.trackToken || pass !== opts.trackToken) return send(res, 401, { error: "track password required" });
+      const raw = (await body(req, MAX_JSON)).toString("utf8").trim();
+      if (raw) {
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(raw);
+        } catch {
+          return send(res, 400, { error: "body is not JSON" });
+        }
+        for (const p of trackPoints(parsed)) store.addPoint(p, now());
+      }
+      return send(res, 200, []);
+    }
+
     const ed = path.match(/^\/api\/edit\/(\d+)$/);
     if (m === "PUT" && ed) {
       try {
@@ -151,6 +172,10 @@ export function createSite(opts: SiteOptions): { server: Server; store: Store } 
       if (m === "GET" && path === "/api/agent/images")
         return send(res, 200, Object.fromEntries(readdirSync(imgDir).filter((n) => IMAGE.test(n)).map((n) => [n, statSync(join(imgDir, n)).size])));
       if (m === "GET" && path === "/api/agent/decisions") return send(res, 200, store.decisions());
+      if (m === "GET" && path === "/api/agent/track") {
+        const from = Number(url.searchParams.get("from") ?? 0), to = Number(url.searchParams.get("to") ?? 4e9);
+        return send(res, 200, store.track(from, to));
+      }
       if (m === "GET" && path === "/api/agent/edits") {
         const st = url.searchParams.get("state");
         return send(res, 200, store.edits(st === "pending" || st === "applied" ? st : undefined));
@@ -198,7 +223,7 @@ export function createSite(opts: SiteOptions): { server: Server; store: Store } 
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const data = process.env.ZERNO_SITE_DATA ?? "site-data";
-  const { server } = createSite({ data, token: process.env.ZERNO_SITE_TOKEN ?? "" });
+  const { server } = createSite({ data, token: process.env.ZERNO_SITE_TOKEN ?? "", trackToken: process.env.ZERNO_TRACK_TOKEN || undefined });
   const port = Number(process.env.PORT ?? 8080);
   server.listen(port, () => console.log(`zerno site on :${port}, data ${data}`));
   for (const sig of ["SIGTERM", "SIGINT"] as const) process.on(sig, () => server.close(() => process.exit(0)));
