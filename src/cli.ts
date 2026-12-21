@@ -14,6 +14,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { checkCaption, checkPost, captionLength, hashtags, identify, mb } from "./checks.ts";
 import { bucketPrefix, loadIg, loadS3, postsRoot } from "./config.ts";
@@ -49,6 +50,8 @@ import { runImport, type ImportState } from "./import/run.ts";
 import { catalogPath, openOmaraw, preflight as omarawPreflight, stopLine } from "./omaraw.ts";
 import { openCatalog } from "./series/catalog.ts";
 import { runSeries } from "./series/command.ts";
+import { checkRequest, listSelections as siteList, pull as sitePull, push as sitePush, readCatalog, readMirror, removeSelection as siteRemove, siteConfig, sitePicks } from "./site/client.ts";
+import type { SitePicks } from "./series/picks.ts";
 import { takenDates } from "./series/taken.ts";
 import { daysLeft, refreshAndSave, refreshBeforeTick } from "./token.ts";
 
@@ -72,6 +75,7 @@ const HELP: Record<string, string> = {
   zerno refresh-token [--check]          refresh the token (--check: how many days are left)
   zerno import [<card>]                  copy the Fuji card into day folders and add the new frames to the OmaRAW catalog
   zerno series <prepare|build|keep|undo> [<run>]  post series from the frames picked in OmaRAW
+  zerno site <push|pull|list|rm|deploy> [<file>|<slug>]  the review site on fermi: selections out, decisions back
 
 <post> — a folder path, NNN or NNN-slug. Details: zerno <command> --help
 Environment: PHOTO_POST_ROOT (post folders), PHOTO_POST_CONFIG (s3.env, ig.env), PHOTO_POST_PREFIX (posts),
@@ -165,6 +169,18 @@ Environment: ZERNO_CATALOG (the catalog, ~/.local/share/omaraw/catalog.db), RAW_
 ~/Pictures/RAW), ZERNO_STATE (the folder of import-pending.json, $XDG_STATE_HOME/zerno or ~/.local/state/zerno).
 OmaRAW must be closed. Places, flags, ratings and labels are not set.
 Needs raw-sync, exiftool, sqlite3 and omaraw on PATH.`,
+  site: `zerno site <push|pull|list|rm|deploy> [<file>|<slug>]
+
+The review site (tailnet only, ZERNO_SITE_URL in ~/.config/zerno/site.env with ZERNO_SITE_TOKEN):
+  push <file>  a selection: JSON {slug, title, note?, frames: [{id, note?, group?}]}; makes JPEG copies from the
+               camera preview of each raw file (400 px and 1600 px, ~/.cache/zerno/site/), uploads the ones the
+               site lacks, then the selection; the catalog's own flags and stars seed frames the site has not seen;
+  pull         the photographer's decisions from the site into ~/.local/state/zerno/site-decisions.json;
+  list         the selections on the site with their counts;
+  rm <slug>    takes a selection off the site; the decisions and the copies stay;
+  deploy       copies src/site/{server.ts,store.ts,page.html} to /srv/zerno-site/app on fermi and restarts the
+               container of the Dokploy stack zerno/site (deploy/site/compose.yml).
+Only the copies of the frames named leave einstein, never a raw file.`,
   series: `zerno series <prepare|build|keep|undo> [<run>] [--rating N]
 
 Makes posts of 10 frames from the frames picked in OmaRAW, in capture order:
@@ -634,6 +650,71 @@ async function cmdImport(card: string | undefined): Promise<boolean> {
   });
 }
 
+async function cmdSite(sub: string | undefined, arg: string | undefined): Promise<boolean> {
+  const cfg = siteConfig();
+  switch (sub) {
+    case "push": {
+      if (!arg) fail(`<file> is required\n\n${HELP.site}`, 2);
+      await sitePush(checkRequest(JSON.parse(readFileSync(arg!, "utf8"))), cfg);
+      return true;
+    }
+    case "pull": {
+      const m = await sitePull(cfg);
+      const picked = m.decisions.filter((d) => d.flag === 1).length;
+      const rejected = m.decisions.filter((d) => d.flag === -1).length;
+      const starred = m.decisions.filter((d) => d.stars > 0).length;
+      console.log(`decisions from the site: ${m.decisions.length} frames — ${picked} picked, ${rejected} rejected, ${starred} with stars`);
+      return true;
+    }
+    case "list": {
+      const sels = await siteList(cfg);
+      if (!sels.length) console.log("no selections on the site");
+      for (const s of sels) console.log(`${s.slug.padEnd(28)} ${String(s.frames).padStart(4)} frames  ${String(s.picked).padStart(3)} picked  ${String(s.rejected).padStart(3)} rejected  ${s.title}`);
+      return true;
+    }
+    case "rm": {
+      if (!arg) fail(`<slug> is required\n\n${HELP.site}`, 2);
+      await siteRemove(cfg, arg!);
+      console.log(`selection ${arg} is off the site`);
+      return true;
+    }
+    case "deploy": {
+      // the server is three files and node itself: copy them to fermi and restart the container
+      const host = process.env.ZERNO_SITE_SSH || "mrbzzz@100.96.179.125";
+      const port = process.env.ZERNO_SITE_SSH_PORT || "49222";
+      const files = ["server.ts", "store.ts", "page.html"].map((f) => join(dirname(fileURLToPath(import.meta.url)), "site", f));
+      execFileSync("rsync", ["-a", "-e", `ssh -p ${port}`, ...files, `${host}:/srv/zerno-site/app/`], { stdio: "inherit" });
+      execFileSync("ssh", ["-p", port, host, "docker restart $(docker ps -q --filter name=zerno-site) >/dev/null"], { stdio: "inherit" });
+      for (let i = 0; i < 60; i++) {
+        try {
+          const r = await fetch(`${cfg.url}/healthz`);
+          if (r.ok) {
+            console.log(`site deployed: ${cfg.url}`);
+            return true;
+          }
+        } catch {}
+        await new Promise((r) => setTimeout(r, 1000));
+      }
+      fail(`the site does not answer ${cfg.url}/healthz after the restart`);
+    }
+    default:
+      fail(`zerno site push|pull|list|rm|deploy\n\n${HELP.site}`, 2);
+  }
+  return false;
+}
+
+/** The site's picks from the mirror of the last zerno site pull; none when it was never pulled. */
+function siteForSeries(): SitePicks | undefined {
+  const m = readMirror();
+  if (!m) return undefined;
+  return {
+    picked: sitePicks(m),
+    unpicked: m.decisions.filter((d) => d.flag !== 1).map((d) => d.id),
+    rows: (ids) =>
+      [...readCatalog(ids).values()].map((c) => ({ id: c.id, filename: basename(c.path), path: c.path, capturedIso: c.captured })),
+  };
+}
+
 async function cmdSeries(sub: string | undefined, ref: string | undefined, rating: string | undefined): Promise<boolean> {
   const o = openOmaraw();
   const catalog = openCatalog(o);
@@ -653,6 +734,7 @@ async function cmdSeries(sub: string | undefined, ref: string | undefined, ratin
       check: (dir, post, caption) => checkPost(dir, basename(dir), post, caption),
       now: () => new Date(),
       out: (m) => console.log(m),
+      site: siteForSeries(),
     });
   } catch (e) {
     const line = stopLine(e, changed);
@@ -731,6 +813,9 @@ async function main(): Promise<void> {
       break;
     case "series":
       ok = await cmdSeries(positionals[0], positionals[1], values.rating);
+      break;
+    case "site":
+      ok = await cmdSite(positionals[0], positionals[1]);
       break;
   }
   if (!ok) process.exit(1);

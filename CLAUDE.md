@@ -47,6 +47,7 @@ Read the state before proposing anything, with read-only commands:
 - At most one personal frame per post.
 - Captions are in English, no emoji.
 - RAF files and all processing stay on einstein. Only final, publish-ready JPEG go to the bucket on curie. No import step uploads a RAF anywhere.
+- The review site on fermi (tailnet only) gets JPEG copies of a selection the photographer asked for — a day, a period, a theme — never the whole library: about 400 px for the grid and 1600 px on the long side for viewing and editing. The site keeps the photographer's decisions (picks, stars, crop, levels, contrast, saturation); the agent carries them into the RAF on einstein. (Photographer, 2026-12-21.)
 - The camera is never connected over USB without the photographer's word.
 - Justify the size of a job before starting it, and take large steps when the data is already there.
 
@@ -58,9 +59,13 @@ Read the state before proposing anything, with read-only commands:
 - Albums, keywords and places in the catalog.
 - Read at any time: `pnpm zerno queue`, `status`, `check <post>`, `publish <post> --dry-run`, `tick --dry-run`, `refresh-token --check`, and the catalog with `sqlite3 -readonly`.
 
+## The review site
+
+The photographer reviews on `https://photo.x9b.dev` (fermi, tailnet only, Dokploy project `zerno`, stack `site`, `deploy/site/compose.yml`) from the phone or the laptop instead of the OmaRAW window; OmaRAW stays the agent's engine on einstein. The photographer asks for a selection (a day, a period, a theme); the agent writes `{slug, title, note, frames: [{id, note, group}]}` and runs `pnpm zerno site push <file>` — one line of `note` on why a frame is there, `group` the same number for near-duplicates. `pnpm zerno site pull` brings the picks, rejects and stars into `~/.local/state/zerno/site-decisions.json`; `series` takes the site's picks with the catalog's, and a decision on the site wins over the catalog's flag. Stars and flags set on the site are the photographer's: the agent never sets them through the site's API. A change of `src/site/` goes out with `pnpm zerno site deploy`. Stage 1 (selections, picks, stars) runs; stage 2 (crop, levelling, contrast, saturation carried into the RAF) and stage 3 (posts and the word before the queue on the site) are next.
+
 ## What you do not touch without the photographer's word
 
-- Ratings, flags and colour labels. OmaRAW itself refuses `setRating`, `setFlag` and `setLabel` from the command line: the photographer sets them in the OmaRAW window.
+- Ratings, flags and colour labels, in the catalog and on the review site. OmaRAW itself refuses `setRating`, `setFlag` and `setLabel` from the command line: the photographer sets them in the OmaRAW window.
 - The choice of frames: which frames are picked and which go into a post.
 - The photographer's edits: frames with `assets.edit_rev > 0`. A crop, a levelling, grain or sharpening the photographer set stays as it is. Batch changes go only to `edit_rev = 0`.
 
@@ -133,4 +138,5 @@ Moving publishing from dotfiles to zerno is a task the photographer may give: th
 | Post folders and series runs | `~/Pictures/export/instagram/<NNN>-<slug>/`, `_series/<run>/` |
 | Published JPEG | bucket `photo`, prefix `posts/` on curie, served from `https://img.yokeloop.com/photo` |
 | Notes for agents (Derive) | `k1hnjr7b` the full card pass of 2026-12-02; `wq6cxhvp` horizon, crop and import research; `6nvtudo2` the archive, its concepts and the number of sets; `5sqzoazw` OmaRAW films and presets |
+| Review site | `https://photo.x9b.dev`; data `/srv/zerno-site/data` on fermi (`site.db`, `img/`); token `~/.config/zerno/site.env`; copies `~/.cache/zerno/site/` |
 | Old tasks | yokeloop YouTrack, project ZRN (history only; new work needs no ticket) |

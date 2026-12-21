@@ -7,6 +7,7 @@ import { basename, join } from "node:path";
 import type { SeriesDeps } from "./deps.ts";
 import { ownEdits, type Field, type Own } from "./edit.ts";
 import { latestRun, newRunDir, readRun, writeRun, type Run, type RunFrame } from "./run.ts";
+import { listPicks } from "./picks.ts";
 import { PREVIEW } from "./settings.ts";
 import { chunkFrames, frameName, orderFrames } from "./split.ts";
 
@@ -30,7 +31,7 @@ export const isoNow = (d: Date): string => d.toISOString().replace(/\.\d{3}Z$/, 
 
 export function prepare(deps: SeriesDeps, opts: { rating?: number }): boolean {
   const filter = opts.rating === undefined ? ["--flag", "pick"] : ["--rating", String(opts.rating)];
-  const rows = deps.catalog.list(filter);
+  const rows = listPicks(deps, filter);
   if (rows.length === 0) {
     deps.out(opts.rating === undefined ? "no frame picked: nothing to do" : `no frame with ${opts.rating} stars or more: nothing to do`);
     return true;

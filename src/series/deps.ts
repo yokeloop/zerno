@@ -4,6 +4,7 @@
 import type { FrameInfo, Report } from "../checks.ts";
 import type { Post } from "../post.ts";
 import type { Catalog } from "./catalog.ts";
+import type { SitePicks } from "./picks.ts";
 
 export interface SeriesDeps {
   catalog: Catalog;
@@ -18,4 +19,6 @@ export interface SeriesDeps {
   check: (dir: string, post: Post, caption: string) => Report;
   now: () => Date;
   out: (line: string) => void;
+  /** the picks on the review site, as of the last zerno site pull */
+  site?: SitePicks;
 }

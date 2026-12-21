@@ -1,0 +1,42 @@
+# The review site on fermi: Dokploy compose stack "site" in project "zerno".
+# Code: /srv/zerno-site/app (src/site/*, copied by `pnpm zerno site deploy`),
+# data: /srv/zerno-site/data (site.db, img/). No published port: Traefik reaches
+# the container over dokploy-network; the route is tailnet only (DNS record
+# photo.x9b.dev -> 100.96.179.125 and the tailnet-only middleware, both needed).
+# ZERNO_SITE_TOKEN comes from the stack's environment in Dokploy, never from git.
+services:
+  site:
+    image: node:26-alpine
+    user: "1000:1000"
+    working_dir: /app
+    command: ["node", "--experimental-strip-types", "--no-warnings", "server.ts"]
+    restart: unless-stopped
+    environment:
+      ZERNO_SITE_DATA: /data
+      ZERNO_SITE_TOKEN: ${ZERNO_SITE_TOKEN}
+      PORT: "8080"
+    volumes:
+      - /srv/zerno-site/app:/app:ro
+      - /srv/zerno-site/data:/data
+    networks: [dokploy-network]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+      start_interval: 2s
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=dokploy-network
+      - traefik.http.routers.zerno-site-web.rule=Host(`photo.x9b.dev`)
+      - traefik.http.routers.zerno-site-web.entrypoints=web
+      - traefik.http.routers.zerno-site-web.middlewares=tailnet-only@file
+      - traefik.http.routers.zerno-site.rule=Host(`photo.x9b.dev`)
+      - traefik.http.routers.zerno-site.entrypoints=websecure
+      - traefik.http.routers.zerno-site.tls.certresolver=letsencrypt
+      - traefik.http.routers.zerno-site.middlewares=tailnet-only@file
+      - traefik.http.services.zerno-site.loadbalancer.server.port=8080
+networks:
+  dokploy-network:
+    external: true

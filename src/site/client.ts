@@ -1,0 +1,235 @@
+// zerno site: the einstein side of the review site. `push` makes JPEG copies of
+// a selection from the camera preview in each raw file (never the raw file
+// itself), uploads the ones the site lacks and then the selection; `pull` brings
+// the photographer's decisions back into a mirror file that `series` reads.
+//
+//   ~/.config/zerno/site.env   ZERNO_SITE_URL, ZERNO_SITE_TOKEN (mode 600)
+//   ~/.cache/zerno/site/       the copies, <id>-s.jpg and <id>-m.jpg
+//   ~/.local/state/zerno/site-decisions.json   the mirror
+
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { extname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { readEnvFile, requireKeys } from "../config.ts";
+import { catalogPath } from "../omaraw.ts";
+import { SLUG, type Decision, type FrameIn, type SelectionIn } from "./store.ts";
+
+export const SIZES = { s: { edge: 400, quality: 75 }, m: { edge: 1600, quality: 80 } } as const;
+
+export interface Request {
+  slug: string;
+  title: string;
+  note?: string;
+  frames: { id: number; note?: string; group?: number | null }[];
+}
+
+export interface SiteConfig {
+  url: string;
+  token: string;
+}
+
+export function siteConfig(env: NodeJS.ProcessEnv = process.env): SiteConfig {
+  const file = env.ZERNO_SITE_CONFIG || join(homedir(), ".config/zerno/site.env");
+  const e = readEnvFile(file);
+  requireKeys(e, ["ZERNO_SITE_URL", "ZERNO_SITE_TOKEN"], file);
+  return { url: e.ZERNO_SITE_URL.replace(/\/+$/, ""), token: e.ZERNO_SITE_TOKEN };
+}
+
+export const cacheDir = (env: NodeJS.ProcessEnv = process.env): string => env.ZERNO_SITE_CACHE || join(homedir(), ".cache/zerno/site");
+
+export function mirrorPath(env: NodeJS.ProcessEnv = process.env): string {
+  const base = env.ZERNO_STATE || join(env.XDG_STATE_HOME || join(homedir(), ".local/state"), "zerno");
+  return join(base, "site-decisions.json");
+}
+
+export function checkRequest(x: any): Request {
+  if (!x || typeof x !== "object") throw new Error("request: not an object");
+  if (typeof x.slug !== "string" || !SLUG.test(x.slug)) throw new Error(`request: slug "${x.slug}": only a-z, 0-9 and hyphens`);
+  if (typeof x.title !== "string" || !x.title.trim()) throw new Error("request: title is required");
+  if (!Array.isArray(x.frames) || x.frames.length === 0) throw new Error("request: frames is a non-empty list");
+  const seen = new Set<number>();
+  for (const f of x.frames) {
+    if (!Number.isInteger(f?.id)) throw new Error("request: every frame needs an integer id");
+    if (seen.has(f.id)) throw new Error(`request: frame ${f.id} twice`);
+    seen.add(f.id);
+  }
+  return x as Request;
+}
+
+export interface CatalogFrame {
+  id: number;
+  path: string;
+  captured: string;
+  rating: number;
+  flag: number;
+  places: string[];
+}
+
+/** Frames from the OmaRAW catalog, read-only; places are its keywords without the import ones. */
+export function readCatalog(ids: number[], catalog: string = catalogPath()): Map<number, CatalogFrame> {
+  const db = new DatabaseSync(`file:${catalog}?immutable=1`, { readOnly: true });
+  try {
+    const out = new Map<number, CatalogFrame>();
+    const asset = db.prepare("SELECT id, path, captured_at AS captured, rating, flag FROM assets WHERE id = ?");
+    const kw = db.prepare(
+      `SELECT k.name FROM asset_keywords ak JOIN keywords k ON k.id = ak.keyword_id
+       WHERE ak.asset_id = ? AND k.name NOT LIKE 'import-%' AND k.name NOT LIKE 'импорт-%' ORDER BY k.id`,
+    );
+    for (const id of ids) {
+      const a = asset.get(id) as any;
+      if (!a) continue;
+      out.set(id, { id, path: a.path, captured: a.captured ?? "", rating: a.rating ?? 0, flag: a.flag ?? 0, places: (kw.all(id) as any[]).map((r) => r.name) });
+    }
+    return out;
+  } finally {
+    db.close();
+  }
+}
+
+/** magick arguments that turn the camera preview upright: the preview itself carries no orientation. */
+export function rotateArgs(orientation: number): string[] {
+  return orientation === 6 ? ["-rotate", "90"] : orientation === 8 ? ["-rotate", "270"] : orientation === 3 ? ["-rotate", "180"] : [];
+}
+
+export interface Tools {
+  exiftool: string;
+  magick: string;
+}
+
+export function findTools(): Tools {
+  const exiftool = existsSync("/usr/bin/vendor_perl/exiftool") ? "/usr/bin/vendor_perl/exiftool" : "exiftool";
+  return { exiftool, magick: "magick" };
+}
+
+/** Make <id>-s.jpg and <id>-m.jpg in the cache unless they are there; returns size and version of the large one. */
+export function makeCopies(f: CatalogFrame, dir: string, tools: Tools): { w: number; h: number; v: string } {
+  mkdirSync(dir, { recursive: true });
+  const m = join(dir, `${f.id}-m.jpg`);
+  const s = join(dir, `${f.id}-s.jpg`);
+  if (!existsSync(m) || !existsSync(s)) {
+    if (!existsSync(f.path)) throw new Error(`frame ${f.id}: no file ${f.path}`);
+    const ext = extname(f.path).toLowerCase();
+    const src = join(dir, `${f.id}.src.jpg`);
+    let rot: string[];
+    if (ext === ".jpg" || ext === ".jpeg") {
+      writeFileSync(src, readFileSync(f.path));
+      rot = ["-auto-orient"];
+    } else {
+      let buf = execFileSync(tools.exiftool, ["-b", "-PreviewImage", f.path], { maxBuffer: 64 << 20 });
+      if (buf.length < 1000) buf = execFileSync(tools.exiftool, ["-b", "-JpgFromRaw", f.path], { maxBuffer: 64 << 20 });
+      if (buf.length < 1000) throw new Error(`frame ${f.id}: no preview in ${f.path}`);
+      writeFileSync(src, buf);
+      const o = Number(execFileSync(tools.exiftool, ["-s3", "-n", "-Orientation", f.path], { encoding: "utf8" }).trim() || 1);
+      rot = rotateArgs(o);
+    }
+    try {
+      for (const [file, size] of [[m, SIZES.m], [s, SIZES.s]] as const) {
+        execFileSync(tools.magick, [src, ...rot, "-resize", `${size.edge}x${size.edge}>`, "-strip", "-sampling-factor", "4:2:0", "-interlace", "Plane", "-quality", String(size.quality), `${file}.tmp.jpg`]);
+        renameSync(`${file}.tmp.jpg`, file);
+      }
+    } finally {
+      rmSync(src, { force: true });
+    }
+  }
+  const [w, h] = execFileSync(tools.magick, ["identify", "-format", "%w %h", m], { encoding: "utf8" }).trim().split(" ").map(Number);
+  const v = createHash("sha1").update(readFileSync(m)).digest("hex").slice(0, 10);
+  return { w, h, v };
+}
+
+export function buildSelection(req: Request, cat: Map<number, CatalogFrame>, copies: Map<number, { w: number; h: number; v: string }>): SelectionIn {
+  const frames: FrameIn[] = req.frames.map((r) => {
+    const c = cat.get(r.id)!;
+    const k = copies.get(r.id)!;
+    return {
+      id: r.id,
+      captured: c.captured,
+      file: c.path.split("/").slice(-2).join("/"),
+      place: c.places.join(", "),
+      note: r.note ?? "",
+      group: r.group ?? null,
+      w: k.w,
+      h: k.h,
+      v: k.v,
+      flag: (c.flag === 1 ? 1 : c.flag === -1 ? -1 : 0) as FrameIn["flag"],
+      stars: Math.max(0, Math.min(5, c.rating)),
+    };
+  });
+  return { slug: req.slug, title: req.title, note: req.note ?? "", frames };
+}
+
+type Fetch = typeof fetch;
+
+async function call(cfg: SiteConfig, method: string, path: string, body?: BodyInit, type?: string, f: Fetch = fetch): Promise<any> {
+  const r = await f(cfg.url + path, { method, body, headers: { authorization: `Bearer ${cfg.token}`, ...(type ? { "content-type": type } : {}) } });
+  const text = await r.text();
+  if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${text.slice(0, 200)}`);
+  return text ? JSON.parse(text) : null;
+}
+
+export async function push(req: Request, cfg: SiteConfig, opts: { catalog?: string; dir?: string; tools?: Tools; out?: (s: string) => void; fetch?: Fetch } = {}): Promise<SelectionIn> {
+  const out = opts.out ?? console.log;
+  const dir = opts.dir ?? cacheDir();
+  const tools = opts.tools ?? findTools();
+  const cat = readCatalog(req.frames.map((f) => f.id), opts.catalog);
+  const lost = req.frames.filter((f) => !cat.has(f.id)).map((f) => f.id);
+  if (lost.length) throw new Error(`not in the catalog: ${lost.join(", ")}`);
+  const copies = new Map<number, { w: number; h: number; v: string }>();
+  let made = 0;
+  for (const f of req.frames) {
+    const had = existsSync(join(dir, `${f.id}-m.jpg`));
+    copies.set(f.id, makeCopies(cat.get(f.id)!, dir, tools));
+    if (!had && ++made % 25 === 0) out(`  copies: ${made} made`);
+  }
+  // name -> bytes on the site; a copy made again on einstein differs in size and goes up again
+  const have: Record<string, number> = await call(cfg, "GET", "/api/agent/images", undefined, undefined, opts.fetch);
+  let sent = 0;
+  let bytes = 0;
+  for (const f of req.frames)
+    for (const size of ["s", "m"]) {
+      const name = `${f.id}-${size}.jpg`;
+      const buf = readFileSync(join(dir, name));
+      if (have[name] === buf.length) continue;
+      await call(cfg, "PUT", `/api/agent/img/${name}`, new Uint8Array(buf), "image/jpeg", opts.fetch);
+      sent++;
+      bytes += buf.length;
+    }
+  const sel = buildSelection(req, cat, copies);
+  await call(cfg, "PUT", `/api/agent/selections/${req.slug}`, JSON.stringify(sel), "application/json", opts.fetch);
+  out(`selection ${req.slug}: ${sel.frames.length} frames; copies made ${made}, uploaded ${sent} files (${(bytes / 1e6).toFixed(1)} MB)`);
+  out(`  ${cfg.url}/s/${req.slug}`);
+  return sel;
+}
+
+export interface Mirror {
+  pulled_at: string;
+  site: string;
+  decisions: Decision[];
+}
+
+export async function pull(cfg: SiteConfig, opts: { path?: string; now?: Date; fetch?: Fetch } = {}): Promise<Mirror> {
+  const decisions: Decision[] = await call(cfg, "GET", "/api/agent/decisions", undefined, undefined, opts.fetch);
+  const mirror: Mirror = { pulled_at: (opts.now ?? new Date()).toISOString().replace(/\.\d{3}Z$/, "Z"), site: cfg.url, decisions };
+  const path = opts.path ?? mirrorPath();
+  mkdirSync(join(path, ".."), { recursive: true });
+  writeFileSync(`${path}.tmp`, JSON.stringify(mirror, null, 2) + "\n");
+  renameSync(`${path}.tmp`, path);
+  return mirror;
+}
+
+export function readMirror(path: string = mirrorPath()): Mirror | null {
+  return existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")) as Mirror) : null;
+}
+
+/** Ids the photographer picked on the site, as of the last pull. */
+export const sitePicks = (m: Mirror | null): number[] => (m ? m.decisions.filter((d) => d.flag === 1).map((d) => d.id) : []);
+
+export async function listSelections(cfg: SiteConfig, f: Fetch = fetch): Promise<any[]> {
+  return call(cfg, "GET", "/api/selections", undefined, undefined, f);
+}
+
+export async function removeSelection(cfg: SiteConfig, slug: string, f: Fetch = fetch): Promise<void> {
+  await call(cfg, "DELETE", `/api/agent/selections/${slug}`, undefined, undefined, f);
+}

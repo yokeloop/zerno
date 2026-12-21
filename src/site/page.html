@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111">
+<title>zerno</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { --bg:#111; --fg:#e8e6e3; --dim:#8a8784; --line:#2a2928; --pick:#5fbf7a; --rej:#d0584f; --star:#e7b84b; --acc:#9db4ff; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  a { color: inherit; text-decoration: none; }
+  header { position: sticky; top: 0; z-index: 5; background: rgba(17,17,17,.94); backdrop-filter: blur(8px); padding: calc(env(safe-area-inset-top) + 10px) 14px 10px; border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 17px; margin: 0; font-weight: 600; display: flex; gap: 10px; align-items: baseline; }
+  header h1 a.back { color: var(--dim); font-weight: 400; }
+  header .note { color: var(--dim); font-size: 13px; margin-top: 4px; }
+  .chips { display: flex; gap: 6px; margin-top: 10px; overflow-x: auto; scrollbar-width: none; }
+  .chip { border: 1px solid var(--line); border-radius: 16px; padding: 4px 11px; font-size: 13px; color: var(--dim); white-space: nowrap; cursor: pointer; background: none; font-family: inherit; }
+  .chip.on { color: var(--fg); border-color: var(--fg); }
+  main { padding: 10px 10px calc(env(safe-area-inset-bottom) + 20px); }
+  .sels { display: grid; gap: 10px; max-width: 720px; margin: 0 auto; }
+  .sel { display: block; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .sel b { font-weight: 600; }
+  .sel .meta { color: var(--dim); font-size: 13px; margin-top: 3px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 4px; }
+  @media (min-width: 900px) { .grid { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px; } }
+  .cell { position: relative; aspect-ratio: 1; background: #1b1a19; overflow: hidden; cursor: pointer; border-radius: 3px; }
+  .cell img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .cell.rej img { opacity: .28; filter: grayscale(1); }
+  .cell.pick { outline: 3px solid var(--pick); outline-offset: -3px; }
+  .cell .badge { position: absolute; left: 4px; bottom: 3px; font-size: 11px; text-shadow: 0 0 3px #000, 0 0 2px #000; color: var(--star); }
+  .cell .grp { position: absolute; right: 0; top: 0; font-size: 10px; padding: 1px 5px; background: rgba(0,0,0,.6); color: var(--acc); border-bottom-left-radius: 4px; }
+  .cell .dot { position: absolute; right: 5px; bottom: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--acc); box-shadow: 0 0 2px #000; }
+  .empty { color: var(--dim); text-align: center; padding: 40px 0; }
+  /* viewer */
+  #view { position: fixed; inset: 0; background: #000; z-index: 20; display: none; flex-direction: column; touch-action: pan-y; }
+  #view.on { display: flex; }
+  #view .top { display: flex; justify-content: space-between; align-items: center; padding: calc(env(safe-area-inset-top) + 8px) 12px 6px; color: var(--dim); font-size: 13px; gap: 10px; }
+  #view .top button { background: none; border: 0; color: var(--fg); font-size: 22px; padding: 2px 8px; cursor: pointer; }
+  #view .stage { flex: 1; position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  #view .stage img { max-width: 100%; max-height: 100%; object-fit: contain; user-select: none; -webkit-user-drag: none; transition: transform .15s; }
+  #view .stage .mark { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); font-size: 13px; padding: 3px 10px; border-radius: 12px; display: none; }
+  #view .stage .mark.pick { display: block; background: var(--pick); color: #000; }
+  #view .stage .mark.rej { display: block; background: var(--rej); color: #000; }
+  #view .info { padding: 6px 14px 0; font-size: 13px; color: var(--dim); min-height: 22px; }
+  #view .info .why { color: var(--fg); }
+  #view .bar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; padding: 10px 12px calc(env(safe-area-inset-bottom) + 12px); }
+  #view .bar button { font: inherit; border-radius: 10px; border: 1px solid var(--line); background: #1a1a1a; color: var(--fg); padding: 12px 0; cursor: pointer; }
+  #view .bar .rej.on { background: var(--rej); color: #000; border-color: var(--rej); }
+  #view .bar .pick.on { background: var(--pick); color: #000; border-color: var(--pick); }
+  #view .stars { display: flex; gap: 2px; }
+  #view .stars button { border: 0; background: none; color: #555; font-size: 24px; padding: 4px 3px; }
+  #view .stars button.on { color: var(--star); }
+  #toast { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 90px); transform: translateX(-50%); background: #333; color: var(--fg); padding: 6px 12px; border-radius: 14px; font-size: 13px; z-index: 30; display: none; }
+  .keys { color: var(--dim); font-size: 12px; text-align: center; padding-top: 18px; }
+  @media (hover: none) { .keys { display: none; } }
+</style>
+</head>
+<body>
+<header id="head"></header>
+<main id="main"></main>
+<div id="view">
+  <div class="top"><span id="vpos"></span><span id="vwhen"></span><button id="vclose" aria-label="close">×</button></div>
+  <div class="stage" id="stage"><img id="vimg" alt=""><div class="mark" id="vmark"></div></div>
+  <div class="info" id="vinfo"></div>
+  <div class="bar">
+    <button class="rej" id="brej">✕ Reject</button>
+    <div class="stars" id="bstars"></div>
+    <button class="pick" id="bpick">✓ Pick</button>
+  </div>
+</div>
+<div id="toast"></div>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const FILTERS = [["all", "All"], ["open", "Unmarked"], ["pick", "Picked"], ["rej", "Rejected"], ["stars", "★ 1+"]];
+let state = { sel: null, frames: [], filter: "all", view: -1 };
+
+// Decisions go out at once; on a bad mobile link they wait in localStorage and retry.
+const QKEY = "zerno-pending";
+const pending = () => JSON.parse(localStorage.getItem(QKEY) || "[]");
+function queue(d) { const q = pending().filter((x) => x.id !== d.id || (d.flag === undefined) !== (x.flag === undefined)); q.push(d); localStorage.setItem(QKEY, JSON.stringify(q)); flush(); }
+let flushing = false;
+async function flush() {
+  if (flushing) return; flushing = true;
+  try {
+    let q = pending();
+    while (q.length) {
+      const d = q[0];
+      const r = await fetch("/api/decision", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(d) });
+      if (!r.ok && r.status !== 400) throw new Error(String(r.status));
+      if (r.status === 400) toast("refused: " + ((await r.json()).error || "?"));
+      q = pending().slice(1); localStorage.setItem(QKEY, JSON.stringify(q));
+    }
+  } catch { toast("offline — saved, will send later"); setTimeout(() => { flushing = false; flush(); }, 5000); return; }
+  flushing = false;
+}
+window.addEventListener("online", flush);
+function toast(t) { const el = $("toast"); el.textContent = t; el.style.display = "block"; clearTimeout(toast.t); toast.t = setTimeout(() => (el.style.display = "none"), 1800); }
+
+async function api(path) { const r = await fetch(path); if (!r.ok) throw new Error(r.status + " " + path); return r.json(); }
+
+async function route() {
+  const m = location.pathname.match(/^\/s\/([a-z0-9-]+)/);
+  if (m) return showSelection(m[1]);
+  state.sel = null; closeView(false);
+  const sels = await api("/api/selections");
+  $("head").innerHTML = `<h1>zerno</h1><div class="note">Selections the agent made for you. Picks and stars go to the agent.</div>`;
+  $("main").innerHTML = sels.length ? `<div class="sels">${sels.map((s) => `
+    <a class="sel" href="/s/${s.slug}" data-link><b>${esc(s.title)}</b>
+      <div class="meta">${s.frames} frames · ${s.picked} picked · ${s.rejected} rejected${s.note ? " · " + esc(s.note) : ""}</div></a>`).join("")}</div>`
+    : `<div class="empty">Nothing here yet. Ask the agent for a selection.</div>`;
+}
+
+async function showSelection(slug) {
+  if (!state.sel || state.sel.slug !== slug) {
+    const s = await api("/api/selections/" + slug);
+    state.sel = s.summary; state.frames = s.frames;
+  }
+  renderHead(); renderGrid();
+  const f = new URLSearchParams(location.search).get("f");
+  if (f) { const i = state.frames.findIndex((x) => String(x.id) === f); if (i >= 0) openView(i, false); } else closeView(false);
+}
+
+const shown = () => state.frames.filter((f) =>
+  state.filter === "all" ? true : state.filter === "open" ? f.flag === 0 : state.filter === "pick" ? f.flag === 1 : state.filter === "rej" ? f.flag === -1 : f.stars > 0);
+
+function renderHead() {
+  const s = state.sel, fr = state.frames;
+  const n = { all: fr.length, open: fr.filter((f) => f.flag === 0).length, pick: fr.filter((f) => f.flag === 1).length, rej: fr.filter((f) => f.flag === -1).length, stars: fr.filter((f) => f.stars > 0).length };
+  $("head").innerHTML = `<h1><a class="back" href="/" data-link>‹</a> ${esc(s.title)}</h1>${s.note ? `<div class="note">${esc(s.note)}</div>` : ""}
+    <div class="chips">${FILTERS.map(([k, t]) => `<button class="chip ${state.filter === k ? "on" : ""}" data-filter="${k}">${t} ${n[k]}</button>`).join("")}</div>`;
+}
+
+function renderGrid() {
+  const list = shown();
+  $("main").innerHTML = list.length ? `<div class="grid">${list.map((f) => cell(f)).join("")}</div><div class="keys">Keys in the viewer: ← → move · P pick · X reject · U clear · 0–5 stars · Esc close</div>` : `<div class="empty">No frames here.</div>`;
+}
+function cell(f) {
+  const cls = f.flag === 1 ? "pick" : f.flag === -1 ? "rej" : "";
+  return `<div class="cell ${cls}" data-id="${f.id}"><img loading="lazy" src="/img/${f.id}-s.jpg?v=${f.v}" alt="">
+    ${f.stars ? `<span class="badge">${"★".repeat(f.stars)}</span>` : ""}${f.group !== null ? `<span class="grp">≈${f.group}</span>` : ""}${f.note ? `<span class="dot" title="agent note"></span>` : ""}</div>`;
+}
+function updateCell(f) { const el = document.querySelector(`.cell[data-id="${f.id}"]`); if (el) el.outerHTML = cell(f); renderHead(); }
+
+// viewer
+function openView(i, push = true) {
+  state.view = i; $("view").classList.add("on"); document.body.style.overflow = "hidden";
+  const f = state.frames[i];
+  if (push) history.pushState(null, "", `/s/${state.sel.slug}?f=${f.id}`);
+  drawView();
+}
+function closeView(push = true) {
+  if (state.view < 0 && !$("view").classList.contains("on")) return;
+  state.view = -1; $("view").classList.remove("on"); document.body.style.overflow = "";
+  if (push && state.sel) history.pushState(null, "", `/s/${state.sel.slug}`);
+}
+function drawView() {
+  const f = state.frames[state.view]; if (!f) return;
+  const list = shown(); const k = list.indexOf(f);
+  $("vimg").src = `/img/${f.id}-m.jpg?v=${f.v}`;
+  $("vpos").textContent = `${k + 1} / ${list.length}`;
+  $("vwhen").textContent = `${f.captured.replace("T", " ").slice(0, 16)}${f.place ? " · " + f.place : ""}`;
+  $("vinfo").innerHTML = `${f.note ? `<span class="why">${esc(f.note)}</span> · ` : ""}${esc(f.file)} · #${f.id}${f.group !== null ? ` · near-duplicates ≈${f.group}` : ""}`;
+  const mk = $("vmark"); mk.className = "mark " + (f.flag === 1 ? "pick" : f.flag === -1 ? "rej" : ""); mk.textContent = f.flag === 1 ? "picked" : f.flag === -1 ? "rejected" : "";
+  $("brej").classList.toggle("on", f.flag === -1); $("bpick").classList.toggle("on", f.flag === 1);
+  $("bstars").innerHTML = [1, 2, 3, 4, 5].map((n) => `<button data-star="${n}" class="${n <= f.stars ? "on" : ""}">★</button>`).join("");
+  for (const d of [1, -1]) { const g = list[k + d]; if (g) new Image().src = `/img/${g.id}-m.jpg?v=${g.v}`; }
+}
+function step(d) {
+  const list = shown(); const k = list.indexOf(state.frames[state.view]);
+  const g = list[k + d]; if (!g) return toast(d > 0 ? "last frame" : "first frame");
+  state.view = state.frames.indexOf(g); history.replaceState(null, "", `/s/${state.sel.slug}?f=${g.id}`); drawView();
+}
+function decide(change) {
+  const f = state.frames[state.view]; if (!f) return;
+  const list = shown(); const k = list.indexOf(f);
+  if (change.flag !== undefined) f.flag = change.flag;
+  if (change.stars !== undefined) f.stars = change.stars;
+  queue({ id: f.id, ...change }); updateCell(f);
+  // after a pick or a reject move on; stars keep the frame on screen
+  if (change.flag !== undefined && change.flag !== 0) {
+    const next = shown(); const g = next[Math.min(k + (next.includes(f) ? 1 : 0), next.length - 1)];
+    if (g && g !== f) { state.view = state.frames.indexOf(g); history.replaceState(null, "", `/s/${state.sel.slug}?f=${g.id}`); }
+  }
+  drawView();
+}
+
+document.addEventListener("click", (e) => {
+  const a = e.target.closest("[data-link]");
+  if (a) { e.preventDefault(); history.pushState(null, "", a.getAttribute("href")); route(); return; }
+  const chip = e.target.closest("[data-filter]");
+  if (chip) { state.filter = chip.dataset.filter; renderHead(); renderGrid(); return; }
+  const c = e.target.closest(".cell");
+  if (c) { openView(state.frames.findIndex((f) => String(f.id) === c.dataset.id)); return; }
+  const s = e.target.closest("[data-star]");
+  if (s) { const n = Number(s.dataset.star); const f = state.frames[state.view]; decide({ stars: f.stars === n ? 0 : n }); }
+});
+$("vclose").onclick = () => closeView();
+$("brej").onclick = () => decide({ flag: state.frames[state.view].flag === -1 ? 0 : -1 });
+$("bpick").onclick = () => decide({ flag: state.frames[state.view].flag === 1 ? 0 : 1 });
+document.addEventListener("keydown", (e) => {
+  if (state.view < 0) return;
+  const k = e.key.toLowerCase();
+  if (k === "arrowright" || k === " ") { e.preventDefault(); step(1); }
+  else if (k === "arrowleft") step(-1);
+  else if (k === "escape") closeView();
+  else if (k === "p") decide({ flag: 1 });
+  else if (k === "x") decide({ flag: -1 });
+  else if (k === "u") decide({ flag: 0 });
+  else if (/^[0-5]$/.test(k)) decide({ stars: Number(k) });
+});
+// swipe: left / right to move, down to close
+let t0 = null;
+$("stage").addEventListener("touchstart", (e) => { if (e.touches.length === 1) t0 = { x: e.touches[0].clientX, y: e.touches[0].clientY }; }, { passive: true });
+$("stage").addEventListener("touchend", (e) => {
+  if (!t0) return; const t = e.changedTouches[0]; const dx = t.clientX - t0.x, dy = t.clientY - t0.y; t0 = null;
+  if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) step(dx < 0 ? 1 : -1);
+  else if (dy > 90 && Math.abs(dy) > Math.abs(dx)) closeView();
+});
+$("stage").addEventListener("click", (e) => { if (e.target === $("stage")) closeView(); });
+window.addEventListener("popstate", route);
+route().catch((e) => { $("main").innerHTML = `<div class="empty">${esc(e.message)}</div>`; });
+flush();
+</script>
+</body>
+</html>

@@ -49,6 +49,7 @@ pnpm zerno --help
 
 Commands that work:
 
+- `site push|pull|list|rm|deploy` — the review site on fermi (`https://photo.x9b.dev`, tailnet only): selections of JPEG copies out, the photographer's picks and stars back;
 - `queue` — approved and queued posts, locally and in the bucket;
 - `status [<post>]` — the table of posts or one post;
 - `check <post>` — frames, caption and post.json against Instagram's limits;

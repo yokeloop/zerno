@@ -13,6 +13,7 @@ import type { SeriesDeps } from "./deps.ts";
 import { cropRect, ownEdits, param, type Field } from "./edit.ts";
 import { contactSheet, exportFinal } from "./export.ts";
 import { readRun, writeRun, type Run } from "./run.ts";
+import { listPicks } from "./picks.ts";
 import { GRAIN, MASTER, SHARPEN_AMOUNT } from "./settings.ts";
 
 const TOLERANCE = 0.001;
@@ -85,7 +86,7 @@ export function build(deps: SeriesDeps, dir: string): boolean {
   const run = readRun(dir);
   refuseBuild(run);
   const decisions = readDecisions(dir, run);
-  const now = new Set(deps.catalog.list(run.filter).map((r) => r.id));
+  const now = new Set(listPicks(deps, run.filter).map((r) => r.id));
   const was = new Set(run.frames.map((f) => f.id));
   if (now.size !== was.size || [...was].some((id) => !now.has(id))) throw new Error("the picks changed since prepare: run zerno series prepare again");
   // A rebuild after undo starts clean: a build that stops leaves the run prepared with
