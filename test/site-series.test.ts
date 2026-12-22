@@ -70,6 +70,17 @@ test("store: the order the photographer set stays, a change takes the approval b
   assert.throws(() => s.putSeries(SERIES, NOW), /photographer has worked on it/);
 });
 
+test("store: a new draft goes to the end of a series the photographer works on and touches nothing else", () => {
+  const s = store();
+  s.approve("silent-voice", 1, post(s, 1).rev, post(s, 1).plan, AT);
+  const now = () => JSON.stringify([1, 2, 3].map((n) => ({ ...post(s, n), plan: "" }))), was = now();
+  s.addPosts("silent-voice", [draft("Four", 31)]);
+  assert.deepEqual([post(s, 4).name, post(s, 4).state, order(s, 4)], ["Four", "draft", ids(31)]);
+  assert.equal(now(), was);
+  assert.throws(() => s.addPosts("silent-voice", [draft("Five", 31)]), /already in silent-voice 4/);
+  assert.throws(() => s.addPosts("nothing", [draft("Five", 31)]), /no series/);
+});
+
 test("store: the photographer's time is approved with the day, both stay with the place in the series", () => {
   const s = store();
   assert.equal(post(s, 1).time, "16:20");

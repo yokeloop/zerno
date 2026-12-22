@@ -252,6 +252,9 @@ export function createSite(opts: SiteOptions): { server: Server; store: Store } 
             const s = checkSeries(b);
             if (s.slug !== as[1]) return send(res, 400, { error: "slug in the path and in the body differ" });
             store.putSeries(s, now());
+          } else if (m === "POST" && !as[2]) {
+            const s = checkSeries({ ...b, slug: as[1], title: "-", pool: [] });
+            store.addPosts(s.slug, s.posts);
           } else if (m === "PUT" && !as[3]) {
             // the order and the day are the photographer's: the agent rewrites texts and tags only
             store.changePost(as[1], n, { name: b.name, caption: b.caption, place: b.place, tags: b.tags }, now(), "agent");

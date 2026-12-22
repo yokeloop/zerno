@@ -463,24 +463,41 @@ export class Store {
   /** The agent's draft. It never lands over a series the photographer has already worked on. */
   putSeries(s: SeriesIn, now: string): void {
     if (!SLUG.test(s.slug)) throw new Error(`slug "${s.slug}": only a-z, 0-9 and hyphens`);
+    this.checkPosts(s.posts, s.slug);
+    const old = this.db.prepare("SELECT created, touched FROM series WHERE slug = ?").get(s.slug) as { created: string; touched: string | null } | undefined;
+    if (old?.touched) throw new Refused(`${s.slug}: the photographer has worked on it since ${old.touched}; change single fields instead`);
+    this.tx(() => {
+      this.db.prepare("DELETE FROM posts WHERE series = ?").run(s.slug);
+      this.db.prepare("INSERT OR REPLACE INTO series (slug, title, idea, pool, created, touched) VALUES (?, ?, ?, ?, ?, NULL)").run(s.slug, s.title, s.idea, JSON.stringify(s.pool), old?.created ?? now);
+      this.insertPosts(s.slug, s.posts, 0);
+    });
+  }
+
+  /** New drafts at the end of a series: what is there, approved or not, stays as the photographer left it. */
+  addPosts(slug: string, posts: SeriesIn["posts"]): void {
+    const last = this.db.prepare("SELECT COUNT(*) AS k, COALESCE(MAX(n), 0) AS n FROM posts WHERE series = ?").get(slug) as { k: number; n: number };
+    if (!last.k) throw new Error(`no series ${slug}`);
+    this.checkPosts(posts);
+    this.tx(() => this.insertPosts(slug, posts, last.n));
+  }
+
+  private insertPosts(slug: string, posts: SeriesIn["posts"], after: number): void {
+    const ins = this.db.prepare("INSERT INTO posts (series, n, rev, name, caption, place, tags, frames, state) VALUES (?, ?, 1, ?, ?, ?, ?, ?, 'draft')");
+    posts.forEach((p, i) => ins.run(slug, after + i + 1, p.name, p.caption, p.place, JSON.stringify(p.tags), JSON.stringify(p.frames)));
+  }
+
+  /** Ten frames a post, every frame known here and in no other post (the posts of `except` are about to be replaced). */
+  private checkPosts(posts: SeriesIn["posts"], except = ""): void {
     const seen = new Map<number, string>();
-    for (const o of this.db.prepare("SELECT series, n, frames FROM posts WHERE series <> ?").all(s.slug) as { series: string; n: number; frames: string }[])
+    for (const o of this.db.prepare("SELECT series, n, frames FROM posts WHERE series <> ?").all(except) as { series: string; n: number; frames: string }[])
       for (const id of JSON.parse(o.frames)) seen.set(id, `${o.series} ${o.n}`);
-    s.posts.forEach((p, i) => {
+    posts.forEach((p, i) => {
       if (p.frames.length !== POST_FRAMES) throw new Error(`post ${i + 1}: ${p.frames.length} frames, a post has ${POST_FRAMES}`);
       for (const id of p.frames) {
         if (seen.has(id)) throw new Error(`post ${i + 1}: frame ${id} is already in ${seen.get(id)}`);
         if (!this.db.prepare("SELECT 1 FROM frames WHERE id = ? LIMIT 1").get(id)) throw new Error(`post ${i + 1}: frame ${id} is in no selection`);
         seen.set(id, `post ${i + 1}`);
       }
-    });
-    const old = this.db.prepare("SELECT created, touched FROM series WHERE slug = ?").get(s.slug) as { created: string; touched: string | null } | undefined;
-    if (old?.touched) throw new Refused(`${s.slug}: the photographer has worked on it since ${old.touched}; change single fields instead`);
-    this.tx(() => {
-      this.db.prepare("DELETE FROM posts WHERE series = ?").run(s.slug);
-      this.db.prepare("INSERT OR REPLACE INTO series (slug, title, idea, pool, created, touched) VALUES (?, ?, ?, ?, ?, NULL)").run(s.slug, s.title, s.idea, JSON.stringify(s.pool), old?.created ?? now);
-      const ins = this.db.prepare("INSERT INTO posts (series, n, rev, name, caption, place, tags, frames, state) VALUES (?, ?, 1, ?, ?, ?, ?, ?, 'draft')");
-      s.posts.forEach((p, i) => ins.run(s.slug, i + 1, p.name, p.caption, p.place, JSON.stringify(p.tags), JSON.stringify(p.frames)));
     });
   }
 
