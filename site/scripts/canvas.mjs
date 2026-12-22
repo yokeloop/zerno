@@ -131,7 +131,7 @@ const page = (title, w, h, body) => `<!doctype html>
 body{margin:0}
 </style>
 </helmet>
-<div style="position: relative; width: ${w}px; height: ${h}px; overflow: hidden; background: #0e0e0e; color: #ececec; font-family: Inter, system-ui, sans-serif">
+<div style="position: relative; width: ${w}px; height: ${h}px; overflow: hidden; background: #000000; color: #ececec; font-family: Inter, system-ui, sans-serif">
 ${body}
 </div>
 </x-dc>

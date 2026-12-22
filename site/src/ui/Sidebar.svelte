@@ -24,7 +24,7 @@
 </aside>
 
 <style>
-  .sb { background: #121212; border-right: 1px solid var(--hair); display: flex; flex-direction: column; padding: 14px 10px; gap: 2px; min-height: 0; height: 100%; overflow: auto; }
+  .sb { background: var(--bg); border-right: 1px solid var(--hair); display: flex; flex-direction: column; padding: 14px 10px; gap: 2px; min-height: 0; height: 100%; overflow: auto; }
   .brand { display: flex; align-items: center; gap: 9px; padding: 4px 10px 14px; background: none; border: 0; }
   .brand b { font-size: 17px; letter-spacing: -0.02em; }
   .h { padding: 12px 10px 4px; }

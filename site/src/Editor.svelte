@@ -662,9 +662,9 @@
 {#if reviewing}<Review {frame} close={() => ((reviewing = false), load(), history(frame.id).then((h) => ((steps = h.steps), (versions = h.versions))).catch(() => {}))} />{/if}
 
 <style>
-  .ed { position: fixed; inset: 0; background: #0b0b0b; z-index: 30; }
+  .ed { position: fixed; inset: 0; background: #000; z-index: 30; }
   .pic { position: absolute; inset: 0; }
-  .real { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #0b0b0b; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  .real { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
   .toast { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); background: rgba(30, 30, 30, .92); padding: 8px 16px; border-radius: 18px; font-size: 14px; }
   .link { background: none; border: 0; color: var(--acc); font-size: 12px; text-transform: none; letter-spacing: 0; float: right; }
   .err, .note { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); background: rgba(0, 0, 0, .7); padding: 4px 10px; border-radius: 10px; font-size: 12px; white-space: nowrap; pointer-events: none; color: #d4d4d4; }

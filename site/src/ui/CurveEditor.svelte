@@ -91,6 +91,6 @@
   .tabs b { width: 5px; height: 5px; border-radius: 50%; background: var(--acc); }
   .tabs .rs { margin-left: auto; }
   .tabs .rs:disabled { opacity: .3; }
-  .box { width: 100%; background: #101010; border: 1px solid var(--line); border-radius: 6px; overflow: visible; box-sizing: content-box; margin: 0 -1px; }
+  .box { width: 100%; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; overflow: visible; box-sizing: content-box; margin: 0 -1px; }
   svg { display: block; touch-action: none; cursor: crosshair; overflow: visible; }
 </style>

@@ -20,7 +20,7 @@
 </nav>
 
 <style>
-  .tabs { display: flex; justify-content: space-around; border-top: 1px solid var(--hair); background: rgba(14, 14, 14, .94); backdrop-filter: blur(10px); padding: 6px 0 calc(env(safe-area-inset-bottom) + 6px); position: sticky; bottom: 0; z-index: 5; margin-top: auto; }
+  .tabs { display: flex; justify-content: space-around; border-top: 1px solid var(--hair); background: var(--bg); padding: 6px 0 calc(env(safe-area-inset-bottom) + 6px); position: sticky; bottom: 0; z-index: 5; margin-top: auto; }
   button { position: relative; background: none; border: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 11px; color: var(--dim); padding: 2px 16px; }
   .on { color: var(--acc); }
   .badge { position: absolute; top: -3px; right: 8px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--acc); color: var(--on-acc); font-size: 10px; font-weight: 700; display: flex; align-items: center; justify-content: center; }

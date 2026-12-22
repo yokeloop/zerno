@@ -35,7 +35,7 @@
 </div>
 
 <style>
-  .h { position: relative; background: #0a0a0a; border-radius: 8px; padding: 6px 6px 4px; }
+  .h { position: relative; background: var(--bg); border-radius: 8px; padding: 6px 6px 4px; }
   canvas { display: block; width: 100%; height: 96px; }
   .tri { position: absolute; top: 6px; width: 0; height: 0; border: 6px solid transparent; }
   .tri.l { left: 6px; border-top-color: var(--faint); border-left-color: var(--faint); }

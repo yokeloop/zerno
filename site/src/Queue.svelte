@@ -63,7 +63,7 @@
   @media (min-width: 1180px) { .two { max-width: 1500px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(360px, 460px); gap: 40px; align-items: start; } }
   @media (min-width: 1900px) { .two { max-width: none; grid-template-columns: minmax(0, 1fr) 460px 460px; } .side { display: contents; } .side h2 { margin-top: 0; } }
   .lead { font-size: 13px; color: var(--dim); margin: 6px 4px 14px; }
-  .next { width: 100%; border-radius: 16px; background: #1a1712; border: 1px solid #3a2f1a; padding: 14px; display: flex; gap: 12px; align-items: center; text-align: left; margin-bottom: 10px; }
+  .next { width: 100%; border-radius: 16px; background: var(--bg); border: 1px solid var(--line); padding: 14px; display: flex; gap: 12px; align-items: center; text-align: left; margin-bottom: 10px; }
   .next img { flex: none; width: 64px; height: 80px; object-fit: cover; border-radius: 6px; }
   .next span { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
   .next small { font-size: 12px; color: var(--acc); font-weight: 600; }

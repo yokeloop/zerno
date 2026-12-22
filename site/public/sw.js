@@ -1,7 +1,7 @@
 // zerno's service worker: the page opens without the network (its shell and film tables
 // from the cache), the copies of frames seen once stay for the next time, and the API
 // always goes to the site. Decisions and edits made offline wait in the page's own queue.
-const SHELL = "zerno-shell-v1";
+const SHELL = "zerno-shell-v2";
 const IMAGES = "zerno-img-v1";
 const MAX_IMAGES = 600;
 

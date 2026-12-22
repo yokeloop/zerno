@@ -1,6 +1,7 @@
-/* zerno UI kit tokens: neutral graphite so the frame's own colour reads true, one amber accent */
+/* zerno UI kit tokens: black everywhere, bars and panels included (photographer, 2026-12-22), one amber accent */
 :root {
-  --bg: #0e0e0e; --panel: #151515; --raised: #262626; --line: #3a3a3a; --hair: #222;
+  color-scheme: dark;
+  --bg: #000; --panel: #000; --raised: #222; --line: #3a3a3a; --hair: #222;
   --fg: #ececec; --dim: #a3a3a3; --faint: #6b6b6b;
   --acc: #e8b04b; --on-acc: #141414; --group: #9db4ff;
   --pick: #5fbf7a; --rej: #d0584f; --star: #e8b04b;

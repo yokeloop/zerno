@@ -202,7 +202,7 @@
   .when b { font-size: 16px; font-weight: 600; }
   .when i { font-style: normal; font-size: 12px; color: var(--dim); }
   .link { color: #a8c7fa; font-size: 14px; padding-bottom: 12px; }
-  .bad { margin: 0; padding: 10px 12px 10px 28px; border-radius: 10px; background: #1a1712; color: var(--acc); font-size: 13px; }
+  .bad { margin: 0; padding: 10px 12px 10px 28px; border-radius: 10px; background: #161616; color: var(--acc); font-size: 13px; }
   .err { border: 1px solid var(--rej); color: var(--rej); background: none; border-radius: 10px; padding: 10px 12px; text-align: left; font-size: 13px; }
   footer { position: sticky; bottom: 0; z-index: 4; display: flex; gap: 10px; align-items: center; padding: 12px 14px calc(env(safe-area-inset-bottom) + 12px); border-top: 1px solid var(--hair); background: var(--bg); }
   footer :global(.primary) { flex: 1; }
@@ -240,7 +240,7 @@
   }
   @media (min-width: 1380px) {
     .pv { display: none; }
-    .ig { display: flex; flex: 0 0 380px; flex-direction: column; gap: 10px; padding: 20px; border-left: 1px solid var(--hair); background: #0a0a0a; align-self: stretch; }
+    .ig { display: flex; flex: 0 0 380px; flex-direction: column; gap: 10px; padding: 20px; border-left: 1px solid var(--hair); background: var(--bg); align-self: stretch; }
     .cap { font-size: 13px; }
     .phone { border-radius: 26px; border: 1px solid #2a2a2a; overflow: hidden; }
   }

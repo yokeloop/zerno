@@ -15,7 +15,7 @@
 
 <style>
   .scrim { position: fixed; inset: 0; background: rgba(0, 0, 0, .5); z-index: 40; }
-  .sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 41; background: var(--panel); border-radius: 16px 16px 0 0; padding: 8px 14px calc(env(safe-area-inset-bottom) + 14px); max-height: 80vh; overflow: auto; max-width: 640px; margin: 0 auto; }
+  .sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 41; background: var(--panel); border-top: 1px solid var(--line); border-radius: 16px 16px 0 0; padding: 8px 14px calc(env(safe-area-inset-bottom) + 14px); max-height: 80vh; overflow: auto; max-width: 640px; margin: 0 auto; }
   .grip { width: 36px; height: 4px; border-radius: 2px; background: var(--line); margin: 0 auto 10px; }
   .title { font-weight: 600; margin-bottom: 8px; }
 </style>
