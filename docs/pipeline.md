@@ -82,3 +82,7 @@ Only for a new recipe, and short: stop at a good result. While the card is in, p
 - One OmaRAW process at a time on the laptop, whatever the catalog: a headless call on a sandbox copy answers "Its Develop data is already open in another OmaRAW window" while another one runs. Run calibration renders and `site push` one after the other.
 - An OmaRAW process starts in about 2 s; give `apply` many frames at once (each op names its `photo`) instead of one call per frame.
 - `pnpm site:dev` stops serving a folder of `site/public/` that is deleted and made again under it; replace the files inside, not the folder.
+
+## The site: an effect that reads what it writes loops forever
+
+A Svelte `$effect` tracks every state it reads synchronously, inside the functions it calls too. `App.svelte` loaded a selection in an effect whose loader read `sel` before it wrote it: every answer started the effect again, and the page asked the server about 13 times a second while the photographer only looked at the grid; switching selections back and forth stacked such loops and the grid flickered between the placeholder and the frames (2026-12-22). Loads that write state go through `untrack`, and an answer lands only if it is the newest request. After a change of the page, count the requests on a quiet page: `performance.getEntriesByType('resource')` over 5 seconds must not grow.

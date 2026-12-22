@@ -3,7 +3,7 @@
   // ?f=<id> a frame on top of a selection, &edit=1 the editor. The phone has tabs at the
   // bottom, the desktop a sidebar; the frame and the editor open over both. History works
   // with the phone's back gesture.
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { get, net, selection, selections } from "./lib/api.svelte";
   import Splash from "./lib/Splash.svelte";
   import type { AgentStatus, Frame, Summary } from "./lib/types";
@@ -54,34 +54,43 @@
   async function loadStatus() {
     status = await get<AgentStatus>("/api/agent-status").catch(() => status);
   }
-  async function loadSel() {
-    if (!slug) return;
-    if (sel?.summary.slug !== slug) sel = null;
+  // Only the newest request may land: an older answer (another selection, or the same one
+  // asked before) is dropped, so switching back and forth never shows a stale grid.
+  let selReq = 0;
+  async function loadSel(s: string) {
+    const mine = ++selReq;
+    if (sel?.summary.slug !== s) sel = null;
     try {
-      sel = await selection(slug);
+      const got = await selection(s);
+      if (mine !== selReq) return;
+      sel = got;
       syncedAt = new Date();
     } catch (e) {
-      error = (e as Error).message;
+      if (mine === selReq) error = (e as Error).message;
     }
   }
 
+  // The loads read state they also write (sel, list, status): untracked, or every answer
+  // would start the effect again and the page would ask the server in an endless loop.
   $effect(() => {
-    slug;
-    loadSel();
+    const s = slug;
+    if (s) untrack(() => loadSel(s));
   });
   $effect(() => {
     screen;
-    loadList();
-    loadStatus();
+    untrack(() => {
+      loadList();
+      loadStatus();
+    });
   });
 
   // the agent's render of an edit arrives later: look again while edits wait
   $effect(() => {
     if (!sel || !sel.frames.some((f) => f.edit_state === "pending")) return;
+    const s = sel.summary.slug;
     const t = setInterval(async () => {
-      if (!slug) return;
-      const fresh = await selection(slug).catch(() => null);
-      if (fresh && sel)
+      const fresh = await selection(s).catch(() => null);
+      if (fresh && sel && sel.summary.slug === s)
         for (const f of fresh.frames) {
           const old = sel.frames.find((x) => x.id === f.id);
           if (old && (old.rv !== f.rv || old.edit_state !== f.edit_state)) Object.assign(old, { rv: f.rv, edit_state: f.edit_state, edit: f.edit });
