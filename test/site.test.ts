@@ -371,7 +371,7 @@ test("store: going back to a rendered version needs no new render", () => {
   const f = s.selection("v")!.frames[0];
   assert.deepEqual([f.rv, f.edit_state, f.shot, f.start?.temp], ["rv1", "applied", "ISO 200", 5000]);
   assert.deepEqual(s.history(8).steps.map((x) => x.label), ["Back to v1", "Exposure +1.00", "Exposure +0.50"]);
-  assert.equal(s.selections()[0].covers?.[0].id, 8);
+  assert.deepEqual([s.selections()[0].covers?.[0].id, s.selections()[0].covers?.[0].rv, s.selections()[0].covers?.[0].edit?.exposure], [8, "rv1", 0.5], "the card shows the frame as edited");
   s.close();
 });
 

@@ -59,6 +59,8 @@ export interface Edit {
   curve?: Curves;
   /** Calibration: hue and saturation of the three primaries, tint of the shadows, -100..100 */
   calib?: Calib;
+  /** the red glow film without its backing throws around lights (CineStill), 0..100; left out at zero */
+  halation?: number;
 }
 
 export const COLORS = ["red", "orange", "yellow", "green", "cyan", "blue", "lavender", "magenta"] as const;
@@ -126,6 +128,7 @@ export const CONTROLS: Control[] = [
   { key: "clarity", label: "Clarity", section: "effects", min: -100, max: 100, step: 1, track: PLAIN },
   { key: "dehaze", label: "Dehaze", section: "effects", min: -100, max: 100, step: 1, track: PLAIN },
   { key: "vignette", label: "Vignette", section: "effects", min: -100, max: 100, step: 1, track: "linear-gradient(90deg,#1a1a1a,#d9d9d9)" },
+  { key: "halation", label: "Halation", section: "effects", min: 0, max: 100, step: 1, track: "linear-gradient(90deg,#2a2a2a,#e0483e)" },
   { key: "grain", label: "Grain", section: "effects", min: 0, max: 100, step: 1, track: PLAIN },
 ];
 
@@ -144,7 +147,7 @@ export const NO_EDIT: Edit = {
 
 /** An edit saved by an older page (geometry, exposure, contrast, saturation) with the missing controls at zero. */
 export function normalize(x: Partial<Edit> | null | undefined): Edit {
-  const { scale, mixer, curve, calib, ...rest } = (x ?? {}) as Partial<Edit>;
+  const { scale, mixer, curve, calib, halation, ...rest } = (x ?? {}) as Partial<Edit>;
   const e = { ...NO_EDIT, ...rest } as Edit;
   // what changes nothing is left out, the rest always in one order: the same edit is the same text
   if (scale === 2 && ZONE_KEYS.some((k) => e[k] !== 0)) e.scale = 2;
@@ -158,6 +161,7 @@ export function normalize(x: Partial<Edit> | null | undefined): Edit {
   const cal: Calib = {};
   for (const k of CALIB) if (calib?.[k]) cal[k] = calib[k];
   if (Object.keys(cal).length) e.calib = cal;
+  if (halation) e.halation = halation;
   return e;
 }
 
@@ -247,7 +251,7 @@ export function checkEdit(x: any): Edit {
 }
 
 export const isPlain = (e: Edit | null): boolean =>
-  !e || (e.turn === 0 && e.angle === 0 && e.crop === null && e.look === null && !e.mixer && !e.curve && !e.calib && CONTROLS.every((c) => e[c.key] === 0));
+  !e || (e.turn === 0 && e.angle === 0 && e.crop === null && e.look === null && !e.mixer && !e.curve && !e.calib && CONTROLS.every((c) => !e[c.key]));
 
 /** Only the geometry of an edit: what the camera copy shows in the comparison. */
 export const geometryOf = (e: Edit): Edit => ({ ...NO_EDIT, turn: e.turn, angle: e.angle, crop: e.crop });
@@ -341,7 +345,7 @@ export function describe(a: Edit, b: Edit): string {
   if (a.angle !== b.angle) parts.push(`Straighten ${b.angle > 0 ? "+" : ""}${b.angle.toFixed(1)}°`);
   if (JSON.stringify(a.crop) !== JSON.stringify(b.crop)) parts.push(b.crop ? "Crop" : "Crop reset");
   if (JSON.stringify(a.look) !== JSON.stringify(b.look)) parts.push(b.look ? `Filter ${lookName(b.look.key)} ${b.look.amount}` : "Filter off");
-  for (const c of CONTROLS) if (a[c.key] !== b[c.key]) parts.push(`${c.label} ${show(c.key, b[c.key])}`);
+  for (const c of CONTROLS) if ((a[c.key] ?? 0) !== (b[c.key] ?? 0)) parts.push(`${c.label} ${show(c.key, b[c.key] ?? 0)}`);
   const sg = (v: number) => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(Math.round(v));
   for (const c of COLORS)
     ["Hue", "Saturation", "Luminance"].forEach((w, i) => {
@@ -368,6 +372,9 @@ export interface Base {
 }
 
 export const NEUTRAL_BASE: Base = { temp: 5000, tint: 0, contrast: 1.5, chroma: 0, vibrance: 0 };
+
+/** How the glow of `halation` looks in OmaRAW's module: reach, red to orange, colour, from what light on. */
+export const HALATION = { scatter: 30, dye: 35, boost: 75, threshold: 45 } as const;
 
 /** OmaRAW's tone equalizer zones, darkest first: -8 EV … 0 EV. */
 export const ZONES = ["noise", "ultra_deep_blacks", "deep_blacks", "blacks", "shadows", "midtones", "highlights", "whites", "speculars"] as const;
@@ -454,6 +461,8 @@ export interface Values {
   vignette: number;
   /** grain.strength 0..100 */
   grain: number;
+  /** omarawhalation.strength 0..100, its other values are HALATION */
+  halation: number;
   /** colorequal, over the start's own: hue in degrees, factors of saturation and brightness, by COLORS */
   mixer: { hue: number[]; sat: number[]; bright: number[] } | null;
   curve: { linked: boolean; points: Point[][] } | null;
@@ -487,6 +496,7 @@ export function toOmaraw(e: Edit, b: Base): Values {
     saturation: e.scale === 3 ? r4(e.saturation / 100) : 0,
     vignette: r4(e.vignette / 100),
     grain: r4(e.grain),
+    halation: r4(e.halation ?? 0),
     mixer: e.mixer ? { hue: mix(0, (v) => v * 0.3), sat: mix(1, (v) => 1 + v / 100), bright: mix(2, (v) => 1 + (v * 0.4) / 100) } : null,
     curve: e.curve ? omarawCurve(e.curve, contrast) : null,
     primaries: CALIB.some((k) => k !== "st" && cal(k)) ? ([["rh", "rs"], ["gh", "gs"], ["bh", "bs"]] as const).map(([h, s]): [number, number] => [r4((cal(h) / 100) * 0.34), r4(Math.pow(2, cal(s) / 100))]) : null,

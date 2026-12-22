@@ -2,14 +2,16 @@
   // SelectionCard: a selection in the library. Three frames, the title, the counts and a bar
   // of how much is decided: green picked, red rejected.
   import { stageNote, stageOf } from "../lib/stage";
-  import type { Summary } from "../lib/types";
-  let { s, covers = [], onclick }: { s: Summary; covers?: string[]; onclick: () => void } = $props();
+  import Pic from "../lib/Pic.svelte";
+  import type { Frame, Summary } from "../lib/types";
+  let { s, onclick }: { s: Summary; onclick: () => void } = $props();
+  const covers = $derived((s.covers ?? []) as Frame[]);
   const pct = (n: number) => (s.frames ? (n / s.frames) * 100 : 0);
 </script>
 
 <button class="card" {onclick}>
   <div class="mosaic">
-    {#each [0, 1, 2] as i}<div class="m">{#if covers[i]}<img src={covers[i]} alt="" loading="lazy" />{/if}</div>{/each}
+    {#each [0, 1, 2] as i}<div class="m">{#if covers[i]}<Pic frame={covers[i]} size={i ? "s" : "m"} fit />{/if}</div>{/each}
   </div>
   <div class="body">
     <div class="top"><b>{s.title}</b><span class={["stage", stageOf(s)]}>{stageNote(s)}</span></div>
@@ -24,7 +26,6 @@
   .mosaic { display: grid; grid-template-columns: 2fr 1fr; grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 2px; aspect-ratio: 16 / 9; overflow: hidden; }
   .m { background: var(--raised); overflow: hidden; min-height: 0; }
   .m:first-child { grid-row: 1 / 3; }
-  .m img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .body { padding: 10px 12px 12px; }
   .top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
   .stage { flex: none; font-size: 12px; color: var(--dim); } .stage.ready { color: var(--acc); } .stage.posts { color: var(--pick); } .stage.published { color: var(--group); }

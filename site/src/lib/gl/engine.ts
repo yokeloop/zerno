@@ -11,7 +11,7 @@
 
 import { CURVE, curveAt, toOmaraw, type Base, type Edit, type Values } from "../../../../src/site/edit";
 import { MODEL } from "./model";
-import { FRAME_FS, TONE_FS, VS } from "./shaders";
+import { BLUR_FS, FRAME_FS, HALO_FS, TONE_FS, VS } from "./shaders";
 
 export interface Lut {
   size: number;
@@ -201,6 +201,12 @@ export class Engine {
   private devFb: WebGLFramebuffer | null = null;
   private small: WebGLTexture | null = null;
   private smallFb: WebGLFramebuffer | null = null;
+  /** the glow of the lights: two small pictures the blur goes back and forth between */
+  private halo: { t: WebGLTexture; fb: WebGLFramebuffer }[] = [];
+  private hw = 0;
+  private hh = 0;
+  private pick: { p: WebGLProgram; u: Uniforms };
+  private blur: { p: WebGLProgram; u: Uniforms };
   private bw = 0;
   private bh = 0;
   private start: Base | null = null;
@@ -217,6 +223,8 @@ export class Engine {
     this.gl = gl;
     this.tone = compile(gl, TONE_FS);
     this.frame = compile(gl, FRAME_FS);
+    this.pick = compile(gl, HALO_FS);
+    this.blur = compile(gl, BLUR_FS);
     this.curves = texture(gl, null, 1, 1, gl.NEAREST);
     const vb = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, vb);
@@ -230,6 +238,8 @@ export class Engine {
     const gl = this.gl;
     for (const t of [this.base, this.wide, this.fine, this.dev]) if (t) gl.deleteTexture(t);
     if (this.devFb) gl.deleteFramebuffer(this.devFb);
+    for (const h of this.halo) (gl.deleteTexture(h.t), gl.deleteFramebuffer(h.fb));
+    this.halo = [];
     this.bw = img.width;
     this.bh = img.height;
     this.start = start;
@@ -263,12 +273,49 @@ export class Engine {
     return JSON.stringify(rest) + amount + this.lutSize + (this.tweak ? Math.random() : "");
   }
 
+  private drawHalo(v: Values, s: Base): void {
+    const gl = this.gl;
+    if (!this.halo.length) {
+      const k = Math.min(1, 400 / Math.max(this.bw, this.bh));
+      this.hw = Math.max(8, Math.round(this.bw * k));
+      this.hh = Math.max(8, Math.round(this.bh * k));
+      for (let i = 0; i < 2; i++) {
+        const t = texture(gl, null, this.hw, this.hh), fb = gl.createFramebuffer()!;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+        this.halo.push({ t, fb });
+      }
+    }
+    gl.viewport(0, 0, this.hw, this.hh);
+    gl.activeTexture(gl.TEXTURE0);
+    const pass = (to: number, from: WebGLTexture) => (gl.bindFramebuffer(gl.FRAMEBUFFER, this.halo[to].fb), gl.bindTexture(gl.TEXTURE_2D, from), gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4));
+    let { p, u } = this.pick;
+    gl.useProgram(p);
+    gl.uniform1i(u.base, 0);
+    gl.uniform3fv(u.wb, wbGains(s.temp, v.temperature, s.tint, v.tint));
+    gl.uniform2f(u.px, 1 / this.hw, 1 / this.hh);
+    gl.uniform1f(u.ev, v.exposure * MODEL.exposure);
+    gl.uniform1f(u.c0, s.contrast * MODEL.sigmoidPower);
+    gl.uniform1f(u.grey, MODEL.grey);
+    gl.uniform1f(u.haloFrom, MODEL.haloFrom);
+    pass(0, this.base!);
+    ({ p, u } = this.blur);
+    gl.useProgram(p);
+    gl.uniform1i(u.src, 0);
+    gl.uniform1f(u.sigma, Math.max(0.5, (MODEL.haloSize * Math.max(this.hw, this.hh)) / 1000));
+    gl.uniform2f(u.dir, 1, 0);
+    pass(1, this.halo[0].t);
+    gl.uniform2f(u.dir, 0, 1);
+    pass(0, this.halo[1].t);
+  }
+
   private drawTone(e: Edit, lutAmount: number): void {
     const key = this.toneKey(e, lutAmount);
     if (key === this.lastTone) return;
     this.lastTone = key;
     const gl = this.gl, { p, u } = this.tone, s = this.start!;
     const v = this.tweak ? this.tweak(toOmaraw(e, s)) : toOmaraw(e, s);
+    if (v.halation > 0) this.drawHalo(v, s);
     gl.useProgram(p);
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.devFb);
     gl.viewport(0, 0, this.bw, this.bh);
@@ -281,6 +328,9 @@ export class Engine {
     bind(1, this.wide, "wide");
     bind(2, this.fine, "fine");
     bind(3, this.lut ?? this.base, "lut");
+    bind(5, v.halation > 0 ? this.halo[0].t : this.base, "halo");
+    gl.uniform1f(u.haloAmount, (v.halation / 100) * MODEL.halo);
+    gl.uniform3f(u.haloTint, ...(MODEL.haloTint as [number, number, number]));
     bind(4, this.curves, "curves");
     if (v.curve) {
       const px = new Float32Array(257 * 4), at = (c: number) => v.curve!.points[v.curve!.linked ? 0 : c];

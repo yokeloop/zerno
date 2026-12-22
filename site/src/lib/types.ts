@@ -40,8 +40,8 @@ export interface Summary {
   rejected: number;
   decided: number;
   done: string | null;
-  posts: { published: number; queued: number; draft: number } | null;
-  covers?: { id: number; v: string }[];
+  posts: { published: number; queued: number; approved: number; draft: number } | null;
+  covers?: Pick<Frame, "id" | "v" | "w" | "h" | "edit" | "edit_state" | "rv">[];
 }
 
 export interface Step {

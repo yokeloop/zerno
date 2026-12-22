@@ -694,7 +694,7 @@ async function cmdSite(sub: string | undefined, arg: string | undefined, rest: s
     case "list": {
       const sels = await siteList(cfg);
       if (!sels.length) console.log("no selections on the site");
-      for (const s of sels) console.log(`${s.slug.padEnd(28)} ${String(s.frames).padStart(4)} frames  ${String(s.picked).padStart(3)} picked  ${String(s.rejected).padStart(3)} rejected  ${(s.posts ? `posts ${s.posts.published} out, ${s.posts.queued} queued, ${s.posts.draft} draft` : s.done ? "FINISHED: ready for posts" : `${s.frames - s.picked - s.rejected} unmarked`).padEnd(34)}  ${s.title}`);
+      for (const s of sels) console.log(`${s.slug.padEnd(28)} ${String(s.frames).padStart(4)} frames  ${String(s.picked).padStart(3)} picked  ${String(s.rejected).padStart(3)} rejected  ${(s.posts ? `posts ${s.posts.published} out, ${s.posts.queued} queued, ${s.posts.approved} approved, ${s.posts.draft} draft` : s.done ? "FINISHED: ready for posts" : `${s.frames - s.picked - s.rejected} unmarked`).padEnd(44)}  ${s.title}`);
       return true;
     }
     case "rm": {

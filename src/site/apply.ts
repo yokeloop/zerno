@@ -13,7 +13,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Op } from "../omaraw.ts";
 import { param } from "../series/edit.ts";
-import { COLORS, describe, lookKey, NO_EDIT, toOmaraw, ZONES, type Base, type Edit } from "./edit.ts";
+import { COLORS, describe, HALATION, lookKey, NO_EDIT, toOmaraw, ZONES, type Base, type Edit } from "./edit.ts";
 import type { EditRow } from "./store.ts";
 
 export interface Start {
@@ -140,6 +140,10 @@ export function plan(e: Edit, s: Start, out: string, edge: number, looks: Record
     v.curve.points.forEach((p, ch) => ops.push({ op: "engine.setCurve", args: [ch, p.map((q) => q[0]), p.map((q) => q[1]), 2] }));
   }
   if (e.vignette !== 0) set("vignette", "brightness", v.vignette);
+  if (v.halation !== 0) {
+    for (const [k, x] of Object.entries(HALATION)) set("omarawhalation", k, x);
+    set("omarawhalation", "strength", v.halation);
+  }
   if (e.grain !== 0) set("grain", "strength", v.grain);
   if (e.look && !e.look.key.startsWith("preset:")) {
     const key = e.look.key.startsWith("builtin:") ? e.look.key : looks[e.look.key];

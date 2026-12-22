@@ -3,6 +3,12 @@
   import Mark from "./ui/Mark.svelte";
   import { pub, srcOf } from "./lib/posts.svelte";
   let { go }: { go: (to: string) => void } = $props();
+  // always five covers, so every card has one height: the first frame of each post, then the next ones
+  const covers = (s: { posts: { frames: any[] }[] }) => {
+    const out: any[] = [];
+    for (let i = 0; out.length < 5 && i < 10; i++) for (const p of s.posts) if (p.frames[i] && out.length < 5) out.push(p.frames[i]);
+    return out;
+  };
   const count = (s: { posts: { state: string }[] }, k: string) => s.posts.filter((p) => p.state === k).length;
 </script>
 
@@ -10,9 +16,9 @@
   <main>
     {#each pub.series as s (s.slug)}
       <button class="card" onclick={() => go(`/albums/${s.slug}`)}>
-        <span class="covers">{#each s.posts.slice(0, 5) as p (p.n)}<img src={srcOf(p.frames[0], "s")} alt="" />{/each}</span>
+        <span class="covers">{#each covers(s) as f (f.id)}<img src={srcOf(f, "s")} alt="" />{/each}</span>
         <b>{s.title}</b>
-        <span class="meta">{s.posts.length} posts · {["draft", "approved", "queued", "published"].filter((k) => count(s, k)).map((k) => `${count(s, k)} ${k}`).join(" · ")}</span>
+        <span class="meta">{s.posts.length} {s.posts.length === 1 ? "post" : "posts"} · {["draft", "approved", "queued", "published"].filter((k) => count(s, k)).map((k) => `${count(s, k)} ${k}`).join(" · ")}</span>
       </button>
     {/each}
   </main>
@@ -31,7 +37,7 @@
   @media (min-width: 900px) { main:not(.empty) { padding: 16px 24px 24px; max-width: none; margin: 0; grid-template-columns: repeat(auto-fill, minmax(clamp(380px, 26vw, 620px), 1fr)); gap: 16px; align-items: start; } }
   .card { background: var(--panel); border: 0; border-radius: var(--r14); overflow: hidden; padding: 0 0 12px; text-align: left; display: flex; flex-direction: column; gap: 3px; }
   .card b { font-size: 17px; font-weight: 600; padding: 9px 12px 0; }
-  .covers { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; }
+  .covers { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; }
   .covers img { width: 100%; aspect-ratio: 4 / 5; object-fit: cover; display: block; }
   .meta { font-size: 12px; color: var(--dim); padding: 0 12px; }
   .empty { justify-items: center; text-align: center; padding: 80px 36px; gap: 14px; max-width: 460px; }

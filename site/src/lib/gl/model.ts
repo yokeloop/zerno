@@ -50,6 +50,11 @@ export const MODEL = {
   primPurity: [[0.0032, -0.0139, 0.0073, -0.0536, 0.041, 0.0122, -0.0226, -0.0209, 0.0163], [0.1146, -0.1169, 0.0063, 0.0258, -0.0381, 0.0125, 0.008, -0.0496, 0.0216], [0.1929, -0.0778, -0.0988, 0.0442, 0.0701, -0.1073, 0.0166, -0.0142, -0.0029]],
   /** shadows tint at the end of its slider: scene light added to red, green, blue */
   liftGreen: [-0.0458, 0.0018, -0.0079], liftMagenta: [0.02, -0.0018, 0.0058],
+  /** halation: strength, reach in thousandths of the long side, the light it starts at, its colour in scene light */
+  halo: 1,
+  haloSize: 12,
+  haloFrom: 0.5,
+  haloTint: [1, 0.18, 0.03],
   /** grain: amplitude at strength 100 */
   grain: 0.09,
   /** grain cell in px at 1600 px */

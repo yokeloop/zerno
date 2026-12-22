@@ -214,7 +214,7 @@
             <h2>{g.label} <span>{g.list.length}</span></h2>
             <div class="sels">
               {#each g.list as s (s.slug)}
-                <SelectionCard {s} covers={(s.covers ?? []).map((c) => `/img/${c.id}-s.jpg?v=${c.v}`)} onclick={() => go(`/s/${s.slug}`)} />
+                <SelectionCard {s} onclick={() => go(`/s/${s.slug}`)} />
               {/each}
             </div>
           {/each}

@@ -14,7 +14,7 @@ export const left = (s: Summary): number => s.frames - s.picked - s.rejected;
 export const started = (s: Summary): boolean => s.picked + s.rejected > 0;
 
 export function stageOf(s: Summary): Stage {
-  if (s.posts) return s.posts.queued || s.posts.draft ? "posts" : "published";
+  if (s.posts) return s.posts.queued || s.posts.approved || s.posts.draft ? "posts" : "published";
   return s.done ? "ready" : "sort";
 }
 
@@ -22,8 +22,8 @@ export function stageOf(s: Summary): Stage {
 export function stageNote(s: Summary): string {
   const p = s.posts;
   if (p) {
-    const all = p.published + p.queued + p.draft;
-    return p.draft ? `${p.draft} of ${all} draft` : p.queued ? (p.published ? `${p.published} of ${all} out` : `${all} queued`) : `${all} out`;
+    const all = p.published + p.queued + p.approved + p.draft;
+    return p.draft ? (p.draft === all ? `${all} draft` : `${p.draft} of ${all} draft`) : p.approved ? `${p.approved} approved` : p.queued ? (p.published ? `${p.published} of ${all} out` : `${all} queued`) : `${all} out`;
   }
   return s.done ? `${s.picked} picked` : started(s) ? (left(s) ? `${left(s)} left` : "all marked") : `${s.frames} new`;
 }

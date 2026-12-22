@@ -71,6 +71,9 @@ export interface Version {
   edit: Edit;
 }
 
+/** A frame on the card of its selection, as the photographer left it: its render, or its edit drawn over the copy. */
+export type Cover = Pick<FrameOut, "id" | "v" | "w" | "h" | "edit" | "edit_state" | "rv">;
+
 export interface SelectionSummary {
   slug: string;
   title: string;
@@ -83,9 +86,9 @@ export interface SelectionSummary {
   /** when the photographer said the selection is finished and its picks may become posts */
   done: string | null;
   /** the posts made of its frames, by where they stand; null when there are none */
-  posts: { published: number; queued: number; draft: number } | null;
+  posts: { published: number; queued: number; approved: number; draft: number } | null;
   /** up to three frames for the library's card */
-  covers?: { id: number; v: string }[];
+  covers?: Cover[];
 }
 
 export interface Decision {
@@ -268,23 +271,28 @@ export class Store {
          GROUP BY s.slug ORDER BY s.created DESC, s.slug`,
       )
       .all() as unknown as SelectionSummary[];
-    // three frames for the card in the library: picked ones first
+    // three frames for the card in the library: the first frames of its posts, then the picked ones
     const cov = this.db.prepare(
-      `SELECT f.id, f.v FROM frames f LEFT JOIN decisions d ON d.id = f.id LEFT JOIN flags g ON g.sel = f.sel AND g.id = f.id WHERE f.sel = ? AND COALESCE(g.flag, 0) >= 0
-       ORDER BY COALESCE(g.flag, 0) DESC, COALESCE(d.stars, 0) DESC, f.pos LIMIT 3`,
+      `SELECT f.id, f.v, f.w, f.h, e.edit, e.state AS edit_state, r.rv FROM frames f LEFT JOIN decisions d ON d.id = f.id LEFT JOIN flags g ON g.sel = f.sel AND g.id = f.id
+         LEFT JOIN edits e ON e.id = f.id LEFT JOIN renders r ON r.id = f.id WHERE f.sel = ? AND COALESCE(g.flag, 0) >= 0
+       ORDER BY f.id IN (SELECT value FROM json_each(?)) DESC, COALESCE(g.flag, 0) DESC, COALESCE(d.stars, 0) DESC, f.pos LIMIT 3`,
     );
     // a post belongs to the selection most of its frames were picked in
     const inSel = new Map<number, Set<string>>();
     for (const f of this.db.prepare("SELECT f.sel, f.id FROM frames f JOIN flags g ON g.sel = f.sel AND g.id = f.id WHERE g.flag = 1").all() as { sel: string; id: number }[]) inSel.set(f.id, (inSel.get(f.id) ?? new Set()).add(f.sel));
     for (const x of list) x.posts = null;
-    for (const p of this.db.prepare("SELECT frames, state FROM posts").all() as { frames: string; state: PostState }[]) {
+    const opening = new Map<string, number[]>();
+    for (const p of this.db.prepare("SELECT frames, state FROM posts ORDER BY series, n").all() as { frames: string; state: PostState }[]) {
       const ids = JSON.parse(p.frames) as number[], votes = new Map<string, number>();
       for (const id of ids) for (const s of inSel.get(id) ?? []) votes.set(s, (votes.get(s) ?? 0) + 1);
       const best = [...votes].sort((a, b) => b[1] - a[1])[0];
       const x = best && best[1] * 2 >= ids.length ? list.find((s) => s.slug === best[0]) : undefined;
-      if (x) (x.posts ??= { published: 0, queued: 0, draft: 0 })[p.state === "published" ? "published" : p.state === "queued" ? "queued" : "draft"]++;
+      // what opens its posts opens its card too
+      if (x) opening.set(x.slug, [...(opening.get(x.slug) ?? []), ids[0]]);
+      if (x) (x.posts ??= { published: 0, queued: 0, approved: 0, draft: 0 })[p.state]++;
     }
-    for (const x of list) x.covers = cov.all(x.slug) as unknown as { id: number; v: string }[];
+    for (const x of list)
+      x.covers = (cov.all(x.slug, JSON.stringify(opening.get(x.slug) ?? [])) as any[]).map((c) => ({ ...c, edit: c.edit ? normalize(JSON.parse(c.edit)) : null })) as Cover[];
     return list;
   }
 

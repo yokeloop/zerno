@@ -24,7 +24,9 @@ uniform float zones[9];
 uniform bool mixOn, curveOn, curveLinked;
 uniform float mixHue[8], mixSat[8], mixBright[8], mixOffset, mixWidth, mixHueK, mixSatK, mixBrightK, mixDarkK;
 uniform mat3 prim;
-uniform vec3 lift, air;
+uniform vec3 lift, air, haloTint;
+uniform sampler2D halo;
+uniform float haloAmount;
 uniform sampler2D curves;
 uniform float curveGamma, curveScale;
 out vec4 color;
@@ -161,11 +163,60 @@ void main() {
   if (mixOn) x = mixer(x);
   if (curveOn) x = rgbCurve(x);
   x = balance(x);
+  if (haloAmount > 0.0) {
+    float h = texture(halo, uv).r;
+    h *= h;
+    x += haloAmount * haloTint * h / max(1.0 - h, 0.004);
+  }
   vec3 o = curve(x, c1);
 
   vec3 s = srgb(o);
   if (lutAmount != 0.0) s = mix(s, sampleLut(s), lutAmount);
   color = vec4(clamp(s, 0.0, 1.0), 1.0);
+}
+`;
+
+/** The light that halates: what is brighter than the threshold after the edit's exposure, small. */
+export const HALO_FS = `#version 300 es
+precision highp float;
+uniform sampler2D base;
+uniform vec3 wb;
+uniform vec2 px;
+uniform float ev, c0, grey, haloFrom;
+out vec4 color;
+${COMMON}
+float kOf(float p) { return grey * pow((1.0 - grey) / grey, 1.0 / p); }
+vec3 uncurve(vec3 y, float p) { y = clamp(y, vec3(1e-5), vec3(0.996)); return kOf(p) * pow(y / (1.0 - y), vec3(1.0 / p)); }
+void main() {
+  float s = 0.0;
+  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+    float l = luma(uncurve(lin(texture(base, (gl_FragCoord.xy + vec2(i, j) * 0.33) * px).rgb), c0) * wb * exp2(ev));
+    s += max(l - haloFrom, 0.0) / 9.0;
+  }
+  // room above white in eight bits
+  color = vec4(vec3(sqrt(s / (s + 1.0))), 1.0);
+}
+`;
+
+/** One direction of the blur: a tight core and a wide skirt, as light scattered in the film base. */
+export const BLUR_FS = `#version 300 es
+precision highp float;
+uniform sampler2D src;
+uniform vec2 dir;
+uniform float sigma;
+out vec4 color;
+float dec(float v) { v = v * v; return v / max(1.0 - v, 0.004); }
+void main() {
+  vec2 size = vec2(textureSize(src, 0));
+  float sum = 0.0, w = 0.0;
+  int n = int(min(48.0, ceil(sigma * 3.0)));
+  for (int i = -n; i <= n; i++) {
+    float d = float(i) / sigma, g = exp(-0.5 * d * d);
+    sum += g * dec(texture(src, (gl_FragCoord.xy + dir * float(i)) / size).r);
+    w += g;
+  }
+  float s = sum / w;
+  color = vec4(vec3(sqrt(s / (s + 1.0))), 1.0);
 }
 `;
 

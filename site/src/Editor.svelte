@@ -385,7 +385,7 @@
   }
   const PANEL: Record<string, string> = { filter: "Filter", light: "Light", curve: "Curve", color: "Color", mixer: "Color Mixer", effects: "Effects", calib: "Calibration" };
   const changedIn = (s: string) =>
-    s === "filter" ? draft.look !== null : s === "mixer" ? !!normalize(draft).mixer : s === "curve" ? !!normalize(draft).curve : s === "calib" ? !!normalize(draft).calib : CONTROLS.some((c) => c.section === s && draft[c.key] !== 0);
+    s === "filter" ? draft.look !== null : s === "mixer" ? !!normalize(draft).mixer : s === "curve" ? !!normalize(draft).curve : s === "calib" ? !!normalize(draft).calib : CONTROLS.some((c) => c.section === s && !!draft[c.key]);
   // the phone's tools, all in sight; what is used now and then opens from inside its section
   const PHONE_TOOLS: { key: Tool; label: string; icon: string }[] = [
     { key: "presets", label: "Presets", icon: "presets" }, { key: "filters", label: "Filters", icon: "film" },
@@ -521,8 +521,8 @@
 {/snippet}
 
 {#snippet sliders(section: string)}
-  {#each CONTROLS.filter((c) => c.section === section) as c (c.key)}
-    <SliderRow line={!wide} label={c.label} value={draft[c.key]} min={c.min} max={c.max} step={c.step} track={c.track} show={showOf(c)}
+  {#each CONTROLS.filter((c) => c.section === section && c.key !== "halation") as c (c.key)}
+    <SliderRow line={!wide} label={c.label} value={draft[c.key] ?? 0} min={c.min} max={c.max} step={c.step} track={c.track} show={showOf(c)}
       input={(v) => set(c.key, v)} commit={(v) => (set(c.key, v), commit())} />
   {/each}
 {/snippet}
