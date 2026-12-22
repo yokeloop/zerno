@@ -22,6 +22,8 @@ for (const s of await get("/api/selections")) for (const f of (await get(`/api/s
 const jobs = [];
 for (const e of await get("/api/agent/edits?state=applied")) {
   const base = join(cacheDir(), `${e.id}-m.jpg`), render = join(cacheDir(), `${e.id}-r.jpg`);
+  // edits of the first site (turn, crop, exposure, contrast, saturation only) predate the model
+  if (!("temp" in e.edit)) continue;
   if (!start.has(e.id) || !existsSync(base) || !existsSync(render)) continue;
   copyFileSync(base, join(out, `${e.id}-base.jpg`));
   copyFileSync(render, join(out, `${e.id}-omaraw.jpg`));
