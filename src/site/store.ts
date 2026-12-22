@@ -481,6 +481,17 @@ export class Store {
     this.tx(() => this.insertPosts(slug, posts, last.n));
   }
 
+  /** One frame of a post gives its place to another that no post holds; the post is a draft again, its day stays. */
+  replaceFrame(slug: string, n: number, from: number, to: number): void {
+    const r = this.open(slug, n), i = r.frames.indexOf(from);
+    if (i < 0) throw new Refused(`post ${n} has no frame ${from}`);
+    for (const p of this.db.prepare("SELECT series, n, frames FROM posts").all() as { series: string; n: number; frames: string }[])
+      if (JSON.parse(p.frames).includes(to)) throw new Refused(`frame ${to} is already in ${p.series} ${p.n}`);
+    if (!this.db.prepare("SELECT 1 FROM frames WHERE id = ? LIMIT 1").get(to)) throw new Error(`frame ${to} is in no selection`);
+    r.frames[i] = to;
+    this.tx(() => this.writeRow(slug, { ...r, state: "draft", rev: r.rev + 1 }));
+  }
+
   private insertPosts(slug: string, posts: SeriesIn["posts"], after: number): void {
     const ins = this.db.prepare("INSERT INTO posts (series, n, rev, name, caption, place, tags, frames, state) VALUES (?, ?, 1, ?, ?, ?, ?, ?, 'draft')");
     posts.forEach((p, i) => ins.run(slug, after + i + 1, p.name, p.caption, p.place, JSON.stringify(p.tags), JSON.stringify(p.frames)));

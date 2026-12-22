@@ -255,6 +255,8 @@ export function createSite(opts: SiteOptions): { server: Server; store: Store } 
           } else if (m === "POST" && !as[2]) {
             const s = checkSeries({ ...b, slug: as[1], title: "-", pool: [] });
             store.addPosts(s.slug, s.posts);
+          } else if (m === "POST" && as[2] && !as[3] && Number.isInteger(b?.from) && Number.isInteger(b?.to)) {
+            store.replaceFrame(as[1], n, b.from, b.to);
           } else if (m === "PUT" && !as[3]) {
             // the order and the day are the photographer's: the agent rewrites texts and tags only
             store.changePost(as[1], n, { name: b.name, caption: b.caption, place: b.place, tags: b.tags }, now(), "agent");

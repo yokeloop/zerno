@@ -278,6 +278,10 @@ export const putSeries = (cfg: SiteConfig, s: SeriesIn, f: Fetch = fetch): Promi
 /** New drafts at the end of a series that is there; its other posts are not touched. */
 export const addPosts = (cfg: SiteConfig, slug: string, posts: SeriesIn["posts"], f: Fetch = fetch): Promise<Series> => call(cfg, "POST", `/api/agent/series/${slug}`, JSON.stringify({ posts }), "application/json", f);
 
+/** Another frame in the place of one, when the photographer asked for it: the post waits for a new approval. */
+export const replaceFrame = (cfg: SiteConfig, slug: string, n: number, from: number, to: number, f: Fetch = fetch): Promise<Series> =>
+  call(cfg, "POST", `/api/agent/series/${slug}/${n}`, JSON.stringify({ from, to }), "application/json", f);
+
 /** New texts or tags for one post; the frames, their order and the day are not the agent's to change. */
 export const putTexts = (cfg: SiteConfig, slug: string, n: number, texts: { name?: string; caption?: string; place?: string; tags?: string[] }, f: Fetch = fetch): Promise<Series> =>
   call(cfg, "PUT", `/api/agent/series/${slug}/${n}`, JSON.stringify(texts), "application/json", f);

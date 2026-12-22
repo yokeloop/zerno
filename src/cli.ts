@@ -52,7 +52,7 @@ import { openCatalog } from "./series/catalog.ts";
 import { runSeries } from "./series/command.ts";
 import { applyEdits, LOOKS_DIR, lookPaths, readStarts, startsPath, writeStarts } from "./site/apply.ts";
 import { makeBases } from "./site/base.ts";
-import { cacheDir as siteCacheDir, checkRequest, findTools, listSelections as siteList, mirrorPath, pendingEdits, publishRender, allSeries, pull as sitePull, push as sitePush, pushPublished, putSeries, addPosts, putTexts, readCatalog, readMirror, removeSelection as siteRemove, settlePost, siteConfig, sitePicks } from "./site/client.ts";
+import { cacheDir as siteCacheDir, checkRequest, findTools, listSelections as siteList, mirrorPath, pendingEdits, publishRender, allSeries, pull as sitePull, push as sitePush, pushPublished, putSeries, addPosts, replaceFrame, putTexts, readCatalog, readMirror, removeSelection as siteRemove, settlePost, siteConfig, sitePicks } from "./site/client.ts";
 import { nn, problems } from "./site/compose.ts";
 import { publishedHere, runQueue } from "./site/queue.ts";
 import type { SitePicks } from "./series/picks.ts";
@@ -79,7 +79,7 @@ const HELP: Record<string, string> = {
   zerno refresh-token [--check]          refresh the token (--check: how many days are left)
   zerno import [<card>]                  copy the Fuji card into day folders and add the new frames to the OmaRAW catalog
   zerno series <prepare|build|keep|undo> [<run>]  post series from the frames picked in OmaRAW
-  zerno site <push|pull|apply|series|add|texts|queue|list|rm|deploy> [<file>|<slug>|<id>…]  the review site on fermi: selections out, decisions and edits back
+  zerno site <push|pull|apply|series|add|replace|texts|queue|list|rm|deploy> [<file>|<slug>|<id>…]  the review site on fermi: selections out, decisions and edits back
 
 <post> — a folder path, NNN or NNN-slug. Details: zerno <command> --help
 Environment: PHOTO_POST_ROOT (post folders), PHOTO_POST_CONFIG (s3.env, ig.env), PHOTO_POST_PREFIX (posts),
@@ -172,7 +172,7 @@ Environment: ZERNO_CATALOG (the catalog, ~/.local/share/omaraw/catalog.db), RAW_
 ~/Pictures/RAW), ZERNO_STATE (the folder of import-pending.json, $XDG_STATE_HOME/zerno or ~/.local/state/zerno).
 OmaRAW must be closed. Places, flags, ratings and labels are not set.
 Needs raw-sync, exiftool, sqlite3 and omaraw on PATH.`,
-  site: `zerno site <push|pull|apply|series|add|texts|queue|list|rm|deploy> [<file>|<slug>|<id>…]
+  site: `zerno site <push|pull|apply|series|add|replace|texts|queue|list|rm|deploy> [<file>|<slug>|<id>…]
 
 The review site (tailnet only, ZERNO_SITE_URL in ~/.config/zerno/site.env with ZERNO_SITE_TOKEN):
   push <file>  a selection: JSON {slug, title, note?, frames: [{id, note?, group?}]}; makes JPEG copies from the
@@ -187,6 +187,9 @@ The review site (tailnet only, ZERNO_SITE_URL in ~/.config/zerno/site.env with Z
                on that series. Without a file: every series, its posts, days and what keeps a post from approval;
   add <file>   new draft posts at the end of a series that is there, also one the photographer has worked on: JSON
                {slug, posts: [as in series]}; its other posts and their approvals stay;
+  replace <series> <post> <frame> <new frame>
+               another frame in the place of one, when the photographer asked for it; the day stays, the post waits
+               for a new approval;
   texts <file> new texts for single posts, the frames and their order stay: JSON {slug, posts: [{n, name?, caption?,
                place?, tags?}]}; an approved post becomes a draft again;
   queue        the posts approved on the site go into the publishing queue on the day approved there (folder,
@@ -755,6 +758,13 @@ async function cmdSite(sub: string | undefined, arg: string | undefined, rest: s
       console.log(`series ${s.slug}: ${t.posts.length} added, ${s.posts.length} posts now\n  ${cfg.url}/albums/${s.slug}`);
       return true;
     }
+    case "replace": {
+      const [n, from, to] = rest.map(Number);
+      if (!arg || ![n, from, to].every(Number.isInteger)) fail(`<series> <post> <frame> <new frame> are required\n\n${HELP.site}`, 2);
+      const p = (await replaceFrame(cfg, arg!, n, from, to)).posts[n - 1];
+      console.log(`${arg} ${nn(n)}: ${from} → ${to}, ${p.state}, ${p.date ?? "no day"} ${p.time}\n  ${p.frames.map((f) => f.id).join(" ")}`);
+      return true;
+    }
     case "texts": {
       if (!arg) fail(`<file> is required\n\n${HELP.site}`, 2);
       const t = JSON.parse(readFileSync(arg!, "utf8"));
@@ -816,7 +826,7 @@ async function cmdSite(sub: string | undefined, arg: string | undefined, rest: s
       fail(`the site does not answer ${cfg.url}/healthz after the restart`);
     }
     default:
-      fail(`zerno site push|pull|apply|series|add|texts|queue|list|rm|deploy\n\n${HELP.site}`, 2);
+      fail(`zerno site push|pull|apply|series|add|replace|texts|queue|list|rm|deploy\n\n${HELP.site}`, 2);
   }
   return false;
 }

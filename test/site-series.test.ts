@@ -81,6 +81,17 @@ test("store: a new draft goes to the end of a series the photographer works on a
   assert.throws(() => s.addPosts("nothing", [draft("Five", 31)]), /no series/);
 });
 
+test("store: a replaced frame keeps its place and the day, the approval is gone", () => {
+  const s = store();
+  s.changePost("silent-voice", 1, { time: "19:00" }, NOW);
+  s.approve("silent-voice", 1, post(s, 1).rev, "2026-12-29", AT, "19:00");
+  s.replaceFrame("silent-voice", 1, 5, 31);
+  assert.deepEqual(order(s, 1), [1, 2, 3, 4, 31, 6, 7, 8, 9, 10]);
+  assert.deepEqual([post(s, 1).state, post(s, 1).date, post(s, 1).time], ["draft", "2026-12-29", "19:00"]);
+  assert.throws(() => s.replaceFrame("silent-voice", 1, 1, 11), /already in silent-voice 2/);
+  assert.throws(() => s.replaceFrame("silent-voice", 1, 5, 32), /no frame 5/);
+});
+
 test("store: the photographer's time is approved with the day, both stay with the place in the series", () => {
   const s = store();
   assert.equal(post(s, 1).time, "16:20");
