@@ -58,6 +58,7 @@ test("store: the order the photographer set stays, a change takes the approval b
   s.approve("silent-voice", 1, p.rev, p.plan, AT);
   assert.deepEqual([post(s, 1).state, post(s, 1).date], ["approved", "2026-12-23"]);
   assert.throws(() => s.approve("silent-voice", 2, post(s, 2).rev, "2026-12-23", AT), /taken by post 1/);
+  assert.throws(() => s.approve("silent-voice", 1, p.rev, "2026-12-24", AT), /already approved for 2026-12-23/, "a stale page does not move the day");
 
   s.changePost("silent-voice", 1, { caption: post(s, 1).caption }, NOW);
   assert.equal(post(s, 1).state, "approved", "saving the same text is no change");

@@ -529,6 +529,8 @@ export class Store {
     const r = this.open(slug, n);
     const p = s.posts.find((x) => x.n === n)!;
     if (r.rev !== rev) throw new Refused("the post has changed meanwhile: look at it again");
+    // a page left open since before the approval still shows the old day on its button
+    if (r.state === "approved" && r.date !== date) throw new Refused(`post ${n} is already approved for ${r.date}: undo that first to change the day`);
     const bad = problems(s.title, p);
     if (bad.length) throw new Refused(bad.join("; "));
     if (!isDate(date)) throw new Error("date is YYYY-MM-DD");
