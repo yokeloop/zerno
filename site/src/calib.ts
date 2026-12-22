@@ -109,6 +109,57 @@ async function report() {
 }
 Object.assign((window as any).calib, { score, fit, report, CATS, STARTS, compare });
 
+// The photographer's own edits against OmaRAW's renders of them (/calib/jobs.json, written by
+// site/scripts/calib-edits.ts): the mean error over all of them, at `edge` px, and a search of
+// the model's constants one at a time against it.
+interface Job { id: number; start: Base; edit: Edit }
+const imgs = new Map<string, HTMLImageElement>();
+const img = async (src: string) => (imgs.has(src) ? imgs.get(src)! : (imgs.set(src, await load(src)), imgs.get(src)!));
+let jobsCache: Job[] | null = null;
+async function jobs(): Promise<Job[]> {
+  jobsCache ??= await (await fetch(`/calib/jobs.json?${Date.now()}`)).json();
+  return jobsCache!;
+}
+const targets = new Map<string, Uint8ClampedArray>();
+async function edits(edge = 400): Promise<{ mean: number; each: Record<number, number> }> {
+  const each: Record<number, number> = {};
+  let t = 0;
+  for (const j of await jobs()) {
+    const base = await img(`/calib/${j.id}-base.jpg`);
+    engine.setBase(base, j.start);
+    const key = j.edit.look && !j.edit.look.key.startsWith("preset:") ? j.edit.look.key : "";
+    engine.setLut(key ? await loadLut(key) : null);
+    const r = engine.render({ ...j.edit, grain: 0 }, { edge });
+    const tk = `${j.id}:${r.w}x${r.h}`;
+    if (!targets.has(tk)) targets.set(tk, pixels(await img(`/calib/${j.id}-omaraw.jpg`), r.w, r.h));
+    const a = pixels(engine.canvas, r.w, r.h), b = targets.get(tk)!;
+    let m = 0;
+    for (let i = 0; i < a.length; i += 4) m += Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]);
+    each[j.id] = m / (a.length / 4) / 3;
+    t += each[j.id];
+  }
+  return { mean: +(t / Object.keys(each).length).toFixed(3), each };
+}
+async function fitEdits(plan: Record<string, number[]>, passes = 2) {
+  const log: string[] = [];
+  let best = (await edits()).mean;
+  log.push(`start ${best}`);
+  for (let p = 0; p < passes; p++)
+    for (const [key, mults] of Object.entries(plan)) {
+      const was = (MODEL as any)[key];
+      let keep = was;
+      for (const k of mults) {
+        (MODEL as any)[key] = was * k;
+        const s = (await edits()).mean;
+        if (s < best - 0.005) (best = s), (keep = was * k);
+      }
+      (MODEL as any)[key] = keep;
+      log.push(`${key} ${was} → ${+keep.toFixed(4)}: ${best}`);
+    }
+  return { best, model: { ...MODEL }, log };
+}
+Object.assign((window as any).calib, { edits, fitEdits });
+
 // A saved edit of the site against OmaRAW's render of it: the page's preview over the base
 // copy (/calib/<id>-base.jpg) next to the render (/calib/<id>-omaraw.jpg), geometry and film table included.
 async function compare(id: number, start: Base, edit: Edit) {
