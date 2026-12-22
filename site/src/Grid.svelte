@@ -57,7 +57,7 @@
   {:else}
     <div class="empty">No frames here.</div>
   {/each}
-  <div class="keys">Keys in the viewer: ← → move · P pick · X reject · U clear · 0–5 stars · E edit · Esc close</div>
+  <div class="keys">Keys on a frame: ← → move · P pick · X reject · U clear · 0–5 stars · R crop · \ before · F only the frame · Esc back</div>
 </main>
 
 <style>

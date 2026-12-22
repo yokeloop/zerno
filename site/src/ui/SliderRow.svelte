@@ -24,7 +24,7 @@
     oninput={(e) => (typing = (e.currentTarget as HTMLInputElement).value)} onblur={typed} onkeydown={(e) => e.key === "Enter" && (e.currentTarget as HTMLInputElement).blur()} />
   <input class="sl" type="range" {min} {max} {step} {value} style:--trk={track}
     oninput={(e) => input(Number((e.currentTarget as HTMLInputElement).value))}
-    onchange={(e) => commit(Number((e.currentTarget as HTMLInputElement).value))}
+    onchange={(e) => commit(Number((e.currentTarget as HTMLInputElement).value))} onpointerup={(e) => (e.currentTarget as HTMLElement).blur()}
     ondblclick={() => commit(0)} />
 </div>
 

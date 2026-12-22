@@ -1,7 +1,7 @@
 <script lang="ts">
   // grain's shell. Routes: / the library, /s/<slug> a selection, /albums, /albums/<series>[/<n>[/preview]],
   // /queue, /agent;
-  // ?f=<id> a frame on top of a selection, &edit=1 the editor. The phone has tabs at the
+  // ?f=<id> a frame of a selection in the editor, the one screen a frame has. The phone has tabs at the
   // bottom, the desktop a sidebar; the frame and the editor open over both. History works
   // with the phone's back gesture.
   import { onMount, untrack } from "svelte";
@@ -17,7 +17,6 @@
   import Preview from "./Preview.svelte";
   import Queue from "./Queue.svelte";
   import SeriesPage from "./SeriesPage.svelte";
-  import Viewer from "./Viewer.svelte";
   import Mark from "./ui/Mark.svelte";
   import SelectionCard from "./ui/SelectionCard.svelte";
   import Sidebar from "./ui/Sidebar.svelte";
@@ -41,7 +40,6 @@
   const series = $derived(album ? (pub.series?.find((s) => s.slug === album[1]) ?? null) : null);
   const post = $derived(series && album?.[2] ? (series.posts.find((p) => p.n === Number(album[2])) ?? null) : null);
   const fid = $derived(Number(url.searchParams.get("f")) || null);
-  const editing = $derived(url.searchParams.get("edit") === "1");
 
   export function go(to: string, replace = false) {
     if (to === path) return;
@@ -135,6 +133,14 @@
       : [],
   );
   const current = $derived(sel && fid ? (sel.frames.find((f) => f.id === fid) ?? null) : null);
+  // the frames one walks through: what the grid showed when the frame was opened, so a
+  // reject under "Unmarked" does not pull the row from under the hand
+  let walk = $state.raw<Frame[]>([]);
+  const opened = $derived(current !== null);
+  $effect(() => {
+    const on = opened, s = sel;
+    untrack(() => (walk = !on || !s ? [] : shown.includes(current!) ? shown : s.frames));
+  });
   const waiting = $derived(status?.waiting.length ?? 0);
   const synced = $derived.by(() => {
     if (!syncedAt) return "not yet";
@@ -218,13 +224,8 @@
   {/if}
 </div>
 
-{#if current && !editing}
-  <Viewer sel={slug!} frame={current} list={shown} move={(f) => go(`/s/${slug}?f=${f.id}`, true)} close={() => go(`/s/${slug}`)} edit={() => go(`/s/${slug}?f=${current.id}&edit=1`)} />
-{/if}
-{#if current && editing}
-  {#key current.id}
-    <Editor frame={current} done={() => go(`/s/${slug}?f=${current.id}`, true)} />
-  {/key}
+{#if current && walk.length}
+  <Editor sel={slug!} frame={current} list={walk} move={(f) => go(`/s/${slug}?f=${f.id}`, true)} close={() => go(`/s/${slug}`)} />
 {/if}
 
 {#if net.offline && net.waiting && !wide}

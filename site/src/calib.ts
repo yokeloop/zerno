@@ -1,7 +1,7 @@
 // Calibration of the preview against OmaRAW (dev only, `pnpm site:dev`, then /calib.html):
 // the page develops a base render with an edit and compares it with OmaRAW's render of
 // the same edit. window.calib.run(id, start, cases) returns the error of each case.
-import { NO_EDIT, type Base, type Edit, type Values } from "../../src/site/edit";
+import { CURVE, NO_EDIT, toOmaraw, type Base, type Edit, type Values } from "../../src/site/edit";
 import { Engine } from "./lib/gl/engine";
 import { MODEL } from "./lib/gl/model";
 import { loadLut } from "./lib/looks";
@@ -186,3 +186,40 @@ async function compare(id: number, start: Base, edit: Edit) {
     png: engine.canvas.toDataURL("image/jpeg", 0.9),
   };
 }
+
+// Whole edits rendered through the agent's own plan() (/calib/xjobs.json, x<id>-<name>.jpg,
+// x<id>-base.jpg): the error of doing nothing and of the preview, and how far each band of
+// the base's brightness moved in OmaRAW and here.
+async function cases(only = "", curve?: { gamma: number; scale: number }) {
+  const list: (Job & { name: string })[] = await (await fetch(`/calib/xjobs.json?${Date.now()}`)).json();
+  const out: Record<string, unknown> = {};
+  const was = { ...CURVE };
+  for (const j of list.filter((x) => x.name.includes(only))) {
+    const base = await img(`/calib/x${j.id}-base.jpg`), target = await img(`/calib/x${j.id}-${j.name}.jpg`);
+    const w = 400, h = Math.round((400 * base.height) / base.width);
+    engine.setBase(base, j.start);
+    engine.setLut(null);
+    // the points as they were rendered, the scale under test
+    const points = toOmaraw(j.edit, j.start).curve;
+    engine.tweak = (v) => ({ ...v, curve: points });
+    if (curve) Object.assign(CURVE, curve);
+    engine.render(j.edit, { edge: 400 });
+    Object.assign(CURVE, was);
+    engine.tweak = null;
+    const a = pixels(engine.canvas, w, h), b = pixels(target, w, h), o = pixels(base, w, h);
+    let noop = 0, mae = 0;
+    const om = [0, 0, 0, 0, 0], pr = [0, 0, 0, 0, 0], n = [0, 0, 0, 0, 0];
+    for (let i = 0; i < a.length; i += 4) {
+      const y = (p: Uint8ClampedArray) => p[i] * 0.2126 + p[i + 1] * 0.7152 + p[i + 2] * 0.0722;
+      const band = [40, 80, 130, 190, 256].findIndex((t) => y(o) < t);
+      n[band]++;
+      om[band] += y(b) - y(o);
+      pr[band] += y(a) - y(o);
+      for (let k = 0; k < 3; k++) (noop += Math.abs(o[i + k] - b[i + k])), (mae += Math.abs(a[i + k] - b[i + k]));
+    }
+    const px = (a.length / 4) * 3, r = (x: number[]) => x.map((v, i) => (n[i] ? Math.round(v / n[i]) : 0)).join(" ");
+    out[`${j.id} ${j.name}`] = `${(noop / px).toFixed(1)} → ${(mae / px).toFixed(1)} | omaraw ${r(om)} | preview ${r(pr)}`;
+  }
+  return out;
+}
+Object.assign((window as any).calib, { cases });

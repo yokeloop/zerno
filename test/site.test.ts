@@ -153,8 +153,8 @@ test("series picks: the site adds picks and its other decisions take catalog pic
   assert.deepEqual(listPicks({ ...deps, site: undefined }, ["--flag", "pick"]).map((r) => r.id), [1, 2]);
 });
 
+import { checkEdit, curveAt, describe as describeEdit, normalize, NO_EDIT, omarawCurve, toOmaraw } from "../src/site/edit.ts";
 import { applyEdits, basePlan, plan, readStart, type Start } from "../src/site/apply.ts";
-import { checkEdit, normalize, NO_EDIT, toOmaraw, describe as describeEdit } from "../src/site/edit.ts";
 
 const START: Start = { exposure: 3, contrast: 1.3, chroma: 0.25, temp: 5000, tint: 0, vibrance: 0, end: 12, orientation: 5, ownGeometry: false, at: NOW };
 const OLD_START: Start = { exposure: 3, contrast: 1.3, chroma: 0.25, orientation: 5, ownGeometry: false, at: NOW };
@@ -227,7 +227,9 @@ test("apply: the start is read once, from enabled rows only", () => {
     { op: "channelmixerrgb", field: "temperature", value: 4300, enabled: true },
     { op: "ashift", field: "rotation", value: 2, enabled: true },
   ] } };
-  assert.deepEqual(readStart(inspect, NOW), { exposure: 3, contrast: 1.8, chroma: 0, temp: 4300, tint: 0, vibrance: 0, end: 7, orientation: 6, ownGeometry: true, at: NOW });
+  const { mixer, ...start } = readStart(inspect, NOW);
+  assert.deepEqual([Object.keys(mixer!).length, mixer!.hue_red, mixer!.sat_red], [24, 0, 1], "no equalizer of its own");
+  assert.deepEqual(start, { exposure: 3, contrast: 1.8, chroma: 0, temp: 4300, tint: 0, vibrance: 0, end: 7, orientation: 6, ownGeometry: true, at: NOW });
 });
 
 test("apply: snapshot and start once per frame, the render goes out, a refusal leaves the edit waiting", async () => {
@@ -383,4 +385,48 @@ test("store: the agent's screen lists the edits that wait and the ones rendered"
   assert.deepEqual(st.waiting.map((x) => x.id), [2]);
   assert.deepEqual(st.done.map((x) => [x.id, x.rv, x.sel]), [[1, "rv9", "a"]]);
   s.close();
+});
+
+test("edit: new tools are left out while they do nothing, and an old edit stays the same text", () => {
+  const old = normalize({ exposure: 0.4, shadows: 30 });
+  assert.equal(JSON.stringify(checkEdit({ ...old, mixer: { red: [0, 0, 0] }, curve: { m: [[0, 0], [0.5, 0.5], [1, 1]] }, calib: { rh: 0 } })), JSON.stringify(old));
+  const e = checkEdit({ ...old, scale: 2, mixer: { blue: [0, 20, 0], red: [5, 0, 0] }, calib: { bs: 10, st: -5 }, curve: { b: [[0, 0.1], [1, 1]] } });
+  assert.deepEqual(Object.keys(e.mixer!), ["red", "blue"], "one order, whatever the page sent");
+  assert.equal(JSON.stringify(normalize(JSON.parse(JSON.stringify(e)))), JSON.stringify(e));
+  assert.equal(describeEdit(old, e), "Red Hue +5, Blue Saturation +20, Blue curve, Shadows Tint −5, Blue Primary Saturation +10");
+  assert.throws(() => checkEdit({ ...old, mixer: { pink: [1, 1, 1] } }), /mixer/);
+  assert.throws(() => checkEdit({ ...old, curve: { m: [[0.5, 0], [0.4, 1]] } }), /left to right/);
+  assert.throws(() => checkEdit({ ...old, calib: { rh: 500 } }), /calib/);
+});
+
+test("edit: the curve goes through its points, stays monotone and OmaRAW gets it on its own scale", () => {
+  const p: [number, number][] = [[0, 0], [0.25, 0.15], [0.75, 0.85], [1, 1]];
+  for (const [x, y] of p) assert.ok(Math.abs(curveAt(p, x) - y) < 1e-9);
+  for (let i = 1; i <= 100; i++) assert.ok(curveAt(p, i / 100) >= curveAt(p, (i - 1) / 100));
+  const same = omarawCurve({ m: [[0, 0], [1, 1]] }, 1.5);
+  assert.equal(same.linked, true);
+  assert.ok(same.points[0].every(([x, y]) => Math.abs(x - y) < 1e-3), "a straight line stays straight");
+  for (let i = 1; i < same.points[0].length; i++) assert.ok(same.points[0][i][0] > same.points[0][i - 1][0]);
+  assert.equal(omarawCurve({ r: p }, 1.5).points.length, 3);
+});
+
+test("edit: the wide tone scale only for edits that carry it, and never turns tones over", () => {
+  const b = { temp: 5000, tint: 0, contrast: 1.5, chroma: 0, vibrance: 0 };
+  assert.deepEqual(toOmaraw(normalize({ shadows: 100 }), b).zones, [0, 0, 0, 0.4, 1, 0.4, 0, 0, 0]);
+  for (const k of ["whites", "highlights", "shadows", "blacks"] as const)
+    for (const v of [-100, 100]) {
+      const z = toOmaraw(normalize({ [k]: v, scale: 2 }), b).zones;
+      for (let i = 1; i < 9; i++) assert.ok(z[i] - z[i - 1] > -0.95, `${k} ${v}`);
+    }
+});
+
+test("apply: the mixer is laid over the start's own equalizer, the curve and the primaries go in", () => {
+  const s = { ...OLD_START, end: 9, temp: 5000, tint: 0, vibrance: 0, mixer: { hue_red: 2, sat_red: 1.15, bright_red: 0.95 } } as Start;
+  const ops = plan(normalize({ mixer: { red: [10, 20, 0] }, curve: { m: [[0, 0.1], [1, 1]] }, calib: { bh: 50, st: 40 } }), s, "/x", 1);
+  const set = (op: string, f: string) => (ops.map((o) => o.args as unknown[]).find((a) => a?.[0] === op && a[1] === f))?.[2];
+  assert.deepEqual([set("colorequal", "hue_red"), set("colorequal", "sat_red"), set("colorequal", "hue_blue")], [5, 1.38, undefined]);
+  assert.equal(set("primaries", "blue_hue"), 0.17);
+  assert.deepEqual([set("omarawgrade", "lift_H"), set("omarawgrade", "lift_C")], [320, 0.012]);
+  assert.equal(ops.filter((o) => o.op === "engine.setCurve").length, 1);
+  assert.throws(() => plan(normalize({ mixer: { red: [1, 0, 0] } }), { ...s, mixer: undefined }, "/x", 1), /not read yet/);
 });

@@ -13,7 +13,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Op } from "../omaraw.ts";
 import { param } from "../series/edit.ts";
-import { describe, NO_EDIT, toOmaraw, ZONES, type Base, type Edit } from "./edit.ts";
+import { COLORS, describe, NO_EDIT, toOmaraw, ZONES, type Base, type Edit } from "./edit.ts";
 import type { EditRow } from "./store.ts";
 
 export interface Start {
@@ -24,6 +24,8 @@ export interface Start {
   temp?: number;
   tint?: number;
   vibrance?: number;
+  /** the start's own colour equalizer, hue, sat and bright of every colour: the mixer is laid over it */
+  mixer?: Record<string, number>;
   /** the history step of the start: every apply goes back to it first; missing in old starts */
   end?: number;
   /** the orientation OmaRAW opens the frame with (develop.crop.orientation) */
@@ -41,6 +43,8 @@ export function readStart(inspect: any, at: string): Start {
     const p = param(inspect, op, field);
     return p && p.enabled ? p.value : off;
   };
+  const mixer: Record<string, number> = {};
+  for (const c of COLORS) for (const [k, none] of [["hue", 0], ["sat", 1], ["bright", 1]] as const) mixer[`${k}_${c}`] = value("colorequal", `${k}_${c}`, none);
   const o = Number(inspect?.develop?.crop?.orientation);
   const end = Number(inspect?.develop?.historyEnd);
   return {
@@ -50,6 +54,7 @@ export function readStart(inspect: any, at: string): Start {
     temp: value("channelmixerrgb", "temperature", 5000),
     tint: value("channelmixerrgb", "tint", 0),
     vibrance: value("colorbalancergb", "vibrance", 0),
+    mixer,
     end: Number.isInteger(end) ? end : undefined,
     orientation: Number.isInteger(o) ? o : 0,
     ownGeometry: inspect?.develop?.crop?.enabled === true || (param(inspect, "ashift", "rotation")?.enabled === true && param(inspect, "ashift", "rotation")!.value !== 0),
@@ -115,6 +120,24 @@ export function plan(e: Edit, s: Start, out: string, edge: number, looks: Record
   if (e.dehaze !== 0) set("hazeremoval", "strength", v.dehaze);
   if (e.vibrance !== 0) set("colorbalancergb", "vibrance", v.vibrance);
   if (e.saturation !== 0 || legacy) set("colorbalancergb", "chroma_global", v.chroma);
+  if (v.primaries) (["red", "green", "blue"] as const).forEach((c, i) => (set("primaries", `${c}_hue`, v.primaries![i][0]), set("primaries", `${c}_purity`, v.primaries![i][1])));
+  if (v.mixer) {
+    if (!s.mixer) throw new Error("the start's colour equalizer is not read yet");
+    COLORS.forEach((c, i) => {
+      if (!e.mixer?.[c]) return;
+      set("colorequal", `hue_${c}`, round(s.mixer![`hue_${c}`] + v.mixer!.hue[i]));
+      set("colorequal", `sat_${c}`, round(Math.min(2, s.mixer![`sat_${c}`] * v.mixer!.sat[i])));
+      set("colorequal", `bright_${c}`, round(Math.min(2, s.mixer![`bright_${c}`] * v.mixer!.bright[i])));
+    });
+  }
+  if (v.shadowTint !== 0) {
+    set("omarawgrade", "lift_H", v.shadowTint > 0 ? 320 : 140);
+    set("omarawgrade", "lift_C", round(Math.abs(v.shadowTint) * 0.03));
+  }
+  if (v.curve) {
+    ops.push({ op: "engine.setCurveLinked", args: [v.curve.linked] });
+    v.curve.points.forEach((p, ch) => ops.push({ op: "engine.setCurve", args: [ch, p.map((q) => q[0]), p.map((q) => q[1]), 2] }));
+  }
   if (e.vignette !== 0) set("vignette", "brightness", v.vignette);
   if (e.grain !== 0) set("grain", "strength", v.grain);
   if (e.look && !e.look.key.startsWith("preset:")) {
@@ -194,7 +217,7 @@ export function upgradeStart(s: Start, deps: Pick<ApplyDeps, "apply" | "inspect"
   const a = deps.apply(id, ops);
   if (!a.ok || a.results.some((r: any) => r?.ok === false)) return null;
   const now = readStart(deps.inspect(id), s.at);
-  return now.end === undefined ? null : { ...s, temp: now.temp, tint: now.tint, vibrance: now.vibrance, end: now.end };
+  return now.end === undefined ? null : { ...s, temp: now.temp, tint: now.tint, vibrance: now.vibrance, mixer: now.mixer, end: now.end };
 }
 
 export async function applyEdits(deps: ApplyDeps, only?: number[]): Promise<number> {
@@ -219,6 +242,16 @@ export async function applyEdits(deps: ApplyDeps, only?: number[]): Promise<numb
         continue;
       }
       deps.starts[key] = up;
+      deps.saveStarts();
+    }
+    if (row.edit.mixer && !deps.starts[key].mixer) {
+      // a start kept before the mixer existed: go back to it once and read its equalizer
+      const back = deps.apply(row.id, [{ op: "engine.jumpHistory", args: [deps.starts[key].end!] }]);
+      if (!back.ok || back.results.some((r: any) => r?.ok === false)) {
+        deps.out(`  #${row.id}: could not go back to the frame's start — left waiting`);
+        continue;
+      }
+      deps.starts[key] = { ...deps.starts[key], mixer: readStart(deps.inspect(row.id), "").mixer };
       deps.saveStarts();
     }
     const s = deps.starts[key];

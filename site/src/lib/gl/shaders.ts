@@ -21,6 +21,12 @@ uniform sampler2D base, wide, fine, lut;
 uniform vec3 wb;
 uniform float zoneOffset, ev, c0, c1, clarity, detail, dehaze, dehazeGain, chroma, vibrance, lutSize, lutAmount, grey;
 uniform float zones[9];
+uniform bool mixOn, curveOn, curveLinked;
+uniform float mixHue[8], mixSat[8], mixBright[8], mixOffset, mixWidth, mixHueK, mixSatK, mixBrightK;
+uniform mat3 prim;
+uniform vec3 lift;
+uniform sampler2D curves;
+uniform float curveGamma, curveScale;
 out vec4 color;
 ${COMMON}
 
@@ -43,6 +49,51 @@ vec3 sampleLut(vec3 c) {
   vec3 a = texture(lut, uv + vec2(b0 / n, 0.0)).rgb;
   vec3 b = texture(lut, uv + vec2(b1 / n, 0.0)).rgb;
   return mix(a, b, s.b - b0);
+}
+
+const mat3 TO_LMS = mat3(0.4122214708, 0.2119034982, 0.0883024619, 0.5363325363, 0.6806995451, 0.2817188376, 0.0514459929, 0.1073969566, 0.6299787005);
+const mat3 TO_LAB = mat3(0.2104542553, 1.9779984951, 0.0259040371, 0.7936177850, -2.4285922050, 0.7827717662, -0.0040720468, 0.4505937099, -0.8086757660);
+// OmaRAW works in Rec. 2020
+const mat3 TO_2020 = mat3(0.6274, 0.0691, 0.0164, 0.3293, 0.9195, 0.0880, 0.0433, 0.0114, 0.8956);
+const mat3 FROM_2020 = mat3(1.6605, -0.1246, -0.0182, -0.5876, 1.1329, -0.1006, -0.0728, -0.0083, 1.1187);
+
+// the colour equalizer: eight hues 45 degrees apart, each bends what lies around it
+vec3 mixer(vec3 x) {
+  vec3 lab = TO_LAB * pow(max(TO_LMS * max(x, vec3(0.0)), vec3(0.0)), vec3(1.0 / 3.0));
+  float ch = length(lab.yz), h = degrees(atan(lab.z, lab.y));
+  float dh = 0.0, ds = 0.0, db = 0.0, sum = 0.0;
+  for (int i = 0; i < 8; i++) {
+    float d = (mod(h - mixOffset - 45.0 * float(i) + 540.0, 360.0) - 180.0) / 45.0;
+    float w = exp(-0.5 * d * d / (mixWidth * mixWidth));
+    sum += w;
+    dh += w * mixHue[i];
+    ds += w * (pow(max(mixSat[i], 0.0), mixSatK) - 1.0);
+    db += w * log2(max(mixBright[i], 0.05));
+  }
+  float k = min(1.0, 1.15 / sum) * smoothstep(0.0, 0.03, ch / max(lab.x, 1e-4));
+  h = radians(h + k * dh * mixHueK);
+  float g = exp2(k * db * mixBrightK / 3.0);
+  ch *= max(0.0, 1.0 + k * ds) * g;
+  vec3 lms = inverse(TO_LAB) * vec3(lab.x * g, ch * cos(h), ch * sin(h));
+  return inverse(TO_LMS) * (lms * lms * lms);
+}
+
+float curveOf(float x, int c) {
+  float t = pow(max(x, 0.0) * curveScale, 1.0 / curveGamma);
+  float u = min(t, 1.0) * 256.0;
+  int i = int(min(floor(u), 255.0));
+  float y = mix(texelFetch(curves, ivec2(i, 0), 0)[c], texelFetch(curves, ivec2(i + 1, 0), 0)[c], u - float(i));
+  if (t > 1.0) y *= t;
+  return pow(max(y, 0.0), curveGamma) / curveScale;
+}
+vec3 rgbCurve(vec3 x) {
+  vec3 w = max(TO_2020 * x, vec3(0.0));
+  if (curveLinked) {
+    // one curve for all moves the luminance and leaves the colour
+    float l = max(dot(w, vec3(0.2627, 0.6780, 0.0593)), 1e-7);
+    w *= curveOf(l, 0) / l;
+  } else w = vec3(curveOf(w.r, 0), curveOf(w.g, 1), curveOf(w.b, 2));
+  return FROM_2020 * w;
 }
 
 void main() {
@@ -69,6 +120,10 @@ void main() {
     z += keep * (clarity * (ly - log2(max(yw, 1e-6))) + detail * (ly - log2(max(yf, 1e-6))));
   }
   x *= exp2(z);
+  x = FROM_2020 * (prim * (TO_2020 * x));
+  x = max(x + lift, vec3(0.0));
+  if (mixOn) x = mixer(x);
+  if (curveOn) x = rgbCurve(x);
   vec3 o = curve(x, c1);
 
   // colour balance: chroma moves every colour from grey, vibrance the dull ones more

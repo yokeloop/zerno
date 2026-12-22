@@ -18,7 +18,9 @@
   let boxW = $state(0);
   let boxH = $state(0);
   let engine: Engine | null = null;
-  let loaded = $state(false);
+  // the frame whose copy the engine holds; while the next one loads the last picture stays
+  let held = $state(0);
+  const loaded = $derived(held === frame.id);
   let lutKey = "";
 
   onMount(() => {
@@ -31,14 +33,25 @@
     const c = engine.canvas;
     c.className = "gl";
     box!.appendChild(c);
+    live = true;
+  });
+  // one engine for the whole walk: only the base copy changes with the frame
+  let live = $state(false);
+  $effect(() => {
+    if (!live) return;
+    const f = frame;
+    let gone = false;
     const img = new Image();
     img.decoding = "async";
     img.onload = () => {
-      engine!.setBase(img, frame.start ?? NEUTRAL_BASE);
-      loaded = true;
+      if (gone) return;
+      engine!.setBase(img, f.start ?? NEUTRAL_BASE);
+      onerror?.("");
+      held = f.id;
     };
-    img.onerror = () => onerror?.("the copy of the frame did not load");
-    img.src = `/img/${frame.id}-m.jpg?v=${frame.v}`;
+    img.onerror = () => !gone && onerror?.("the copy of the frame did not load");
+    img.src = `/img/${f.id}-m.jpg?v=${f.v}`;
+    return () => (gone = true);
   });
   onDestroy(() => engine?.destroy());
 
@@ -51,11 +64,13 @@
     const w = boxW, h = boxH;
     if (!loaded || !engine || !w || !h) return;
     cancelAnimationFrame(frameReq);
-    frameReq = requestAnimationFrame(async () => {
+    const req = (frameReq = requestAnimationFrame(async () => {
       const key = e.look && !e.look.key.startsWith("preset:") ? e.look.key : "";
       if (key !== lutKey) {
+        const lut = key ? await loadLut(key) : null;
+        if (req !== frameReq) return; // a newer drawing is on its way
         lutKey = key;
-        engine!.setLut(key ? await loadLut(key) : null);
+        engine!.setLut(lut);
       }
       // the drawing is as large as the box in device pixels, never larger than the copy
       const dpr = Math.min(devicePixelRatio || 1, 2);
@@ -70,12 +85,12 @@
       shown = { w: dw * k, h: dh * k };
       clearTimeout(histTimer);
       if (onhistogram) histTimer = setTimeout(() => onhistogram!(engine!.histogram(e)), 60);
-    });
+    }));
   });
 </script>
 
 <div class="stage" bind:this={box} bind:clientWidth={boxW} bind:clientHeight={boxH}>
-  {#if !loaded}<div class="wait">developing…</div>{/if}
+  {#if !held}<div class="wait">developing…</div>{/if}
 </div>
 
 <style>

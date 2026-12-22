@@ -9,7 +9,7 @@
 // Frame: the developed picture → the output (turn, horizon, crop, vignette, grain).
 // The histogram is read from a small copy of the output.
 
-import { toOmaraw, type Base, type Edit, type Values } from "../../../../src/site/edit";
+import { CURVE, curveAt, toOmaraw, type Base, type Edit, type Values } from "../../../../src/site/edit";
 import { MODEL } from "./model";
 import { FRAME_FS, TONE_FS, VS } from "./shaders";
 
@@ -106,6 +106,17 @@ export function wbGains(from: number, to: number, tintFrom: number, tintTo: numb
   return [gains[0] / y, gains[1] / y, gains[2] / y];
 }
 
+/** The calibration's 3×3 in Rec. 2020 (column-major): each slider bends the identity by its measured matrix. */
+export function primariesMatrix(p: Values["primaries"]): Float32Array {
+  let m = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+  const mul = (a: number[], b: number[]) => a.map((_, i) => [0, 1, 2].reduce((s, k) => s + a[Math.floor(i / 3) * 3 + k] * b[k * 3 + (i % 3)], 0));
+  p?.forEach(([hue, purity], c) => {
+    for (const [amount, d] of [[hue / 0.17, MODEL.primHue[c]], [Math.log2(purity) / Math.log2(1.4), MODEL.primPurity[c]]] as const)
+      if (amount) m = mul(d.map((x, i) => (i % 4 === 0 ? 1 : 0) + x * amount), m);
+  });
+  return new Float32Array([m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]]);
+}
+
 export interface Geometry {
   /** the frame as it opens */
   w: number;
@@ -152,6 +163,7 @@ export class Engine {
   private fine: WebGLTexture | null = null;
   private lut: WebGLTexture | null = null;
   private lutSize = 0;
+  private curves: WebGLTexture;
   private dev: WebGLTexture | null = null;
   private devFb: WebGLFramebuffer | null = null;
   private small: WebGLTexture | null = null;
@@ -170,6 +182,7 @@ export class Engine {
     this.gl = gl;
     this.tone = compile(gl, TONE_FS);
     this.frame = compile(gl, FRAME_FS);
+    this.curves = texture(gl, null, 1, 1, gl.NEAREST);
     const vb = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, vb);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
@@ -232,6 +245,30 @@ export class Engine {
     bind(1, this.wide, "wide");
     bind(2, this.fine, "fine");
     bind(3, this.lut ?? this.base, "lut");
+    bind(4, this.curves, "curves");
+    if (v.curve) {
+      const px = new Float32Array(257 * 4), at = (c: number) => v.curve!.points[v.curve!.linked ? 0 : c];
+      for (let i = 0; i <= 256; i++) for (let c = 0; c < 3; c++) px[i * 4 + c] = curveAt(at(c), i / 256);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 257, 1, 0, gl.RGBA, gl.FLOAT, px);
+    }
+    gl.uniform1i(u.curveOn, v.curve ? 1 : 0);
+    gl.uniform1i(u.curveLinked, v.curve?.linked ? 1 : 0);
+    gl.uniform1f(u.curveGamma, CURVE.gamma);
+    gl.uniform1f(u.curveScale, CURVE.scale);
+    gl.uniform1i(u.mixOn, v.mixer ? 1 : 0);
+    if (v.mixer) {
+      gl.uniform1fv(u.mixHue, v.mixer.hue);
+      gl.uniform1fv(u.mixSat, v.mixer.sat);
+      gl.uniform1fv(u.mixBright, v.mixer.bright);
+      gl.uniform1f(u.mixOffset, MODEL.mixOffset);
+      gl.uniform1f(u.mixWidth, MODEL.mixWidth);
+      gl.uniform1f(u.mixHueK, MODEL.mixHue);
+      gl.uniform1f(u.mixSatK, MODEL.mixSat);
+      gl.uniform1f(u.mixBrightK, MODEL.mixBright);
+    }
+    gl.uniformMatrix3fv(u.prim, false, primariesMatrix(v.primaries));
+    const st = v.shadowTint, lift = st > 0 ? MODEL.liftMagenta : MODEL.liftGreen;
+    gl.uniform3f(u.lift, ...(lift.map((c) => c * Math.abs(st)) as [number, number, number]));
     gl.uniform3fv(u.wb, wbGains(s.temp, v.temperature, s.tint, v.tint));
     gl.uniform1f(u.ev, v.exposure * MODEL.exposure);
     gl.uniform1f(u.c0, s.contrast * MODEL.sigmoidPower);

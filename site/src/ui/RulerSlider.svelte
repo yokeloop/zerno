@@ -2,7 +2,8 @@
   // RulerSlider: the phone's slider. A ruler under the thumb that moves with the finger;
   // the value sits above the centre mark. A tap on the value resets it. `input` follows
   // the finger, `commit` is called once when the finger lifts.
-  let { value, min, max, step, show, input, commit }: {
+  let { label = "", value, min, max, step, show, input, commit }: {
+    label?: string;
     value: number; min: number; max: number; step: number;
     show: (v: number) => string; input: (v: number) => void; commit: (v: number) => void;
   } = $props();
@@ -39,7 +40,7 @@
 </script>
 
 <div class="rs">
-  <button class="v" onclick={() => commit(0)}>{show(value)}</button>
+  <button class="v" onclick={() => commit(0)} title="Tap to reset">{#if label}<span>{label}</span>{/if}<b class={[value !== 0 && "set"]}>{show(value)}</b></button>
   <div class="ruler" bind:clientWidth={w} onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up} role="slider" aria-valuenow={value} aria-valuemin={min} aria-valuemax={max} tabindex="0">
     <div class="strip" style:width="{span}px" style:transform="translateX({w / 2 - offset}px)">
       {#each ticks as t}
@@ -52,8 +53,11 @@
 
 <style>
   .rs { display: flex; flex-direction: column; align-items: center; gap: 4px; }
-  .v { background: none; border: 0; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; padding: 2px 8px; }
-  .ruler { position: relative; width: 100%; height: 36px; overflow: hidden; touch-action: none; cursor: ew-resize;
+  .v { background: none; border: 0; display: flex; align-items: baseline; gap: 10px; padding: 2px 8px; }
+  .v span { font-size: 12px; color: var(--dim); }
+  .v b { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .v b.set { color: var(--acc); }
+  .ruler { position: relative; width: 100%; height: 44px; overflow: hidden; touch-action: none; cursor: ew-resize;
     mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent); -webkit-mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent); }
   .strip { position: absolute; top: 0; bottom: 0; left: 0; }
   .t { position: absolute; top: 12px; width: 1px; height: 10px; background: var(--faint); }
