@@ -1,7 +1,7 @@
 <script lang="ts">
   // The queue: the next post large, every planned day below it, then what is out already.
   import { nn } from "../../src/site/compose";
-  import { bangkokNow, dayItems, dayName, pub, shown, srcOf } from "./lib/posts.svelte";
+  import { bangkokNow, dayItems, dayName, overdue, pub, shown, srcOf } from "./lib/posts.svelte";
   import Calendar from "./ui/Calendar.svelte";
   import PostState from "./ui/PostState.svelte";
   let { go }: { go: (to: string) => void } = $props();
@@ -15,7 +15,7 @@
   let day = $state(bangkokNow()[0]);
   const next = $derived(plan.find((x) => x.p.state === "queued"));
   const note = (p: (typeof plan)[number]["p"]) =>
-    p.off ? "The agent takes it off on its next run" : p.state === "queued" ? "In the bucket, the timer publishes it" : p.state === "approved" ? "Approved, tell the agent to queue it" : "Draft, only planned";
+    p.off ? "The agent takes it off on its next run" : overdue(p) ? "Its time has passed: ask the agent whether it went out" : p.state === "queued" ? "In the bucket, the timer publishes it" : p.state === "approved" ? "Approved, tell the agent to queue it" : "Draft, only planned";
   const parts = (d: string) => dayName(d).split(/[ ,]+/);
 </script>
 

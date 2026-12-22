@@ -10,9 +10,10 @@ export const TZ = "Asia/Bangkok";
 // photo-post-tick.timer on dirac looks at the queue every ten minutes
 export const PUBLISH_TIME = "16:20";
 export const LOCK_MS = 30 * 60_000;
-export const LATE_MS = 36 * 3_600_000;
+// a post this late no longer goes out by itself: the photographer decides (2026-12-22)
+export const MISSED_MS = 3_600_000;
 export const MAX_FAILURES = 3;
-export const RETRY_MS = 3_600_000;
+export const RETRY_MS = 15 * 60_000;
 
 function offsetMs(at: number, tz: string): number {
   const parts = Object.fromEntries(
@@ -56,15 +57,15 @@ export interface Entry {
   post: Post;
 }
 
-// due once its publish_at has come; after a failure it waits an hour, so three
-// failures in a row span hours and not one short outage
+// due once its publish_at has come; after a failure it waits fifteen minutes, so all
+// three tries fall into the hour a post has
 export function isDue(post: Post, at: Date): boolean {
   if (post.status !== "queued" || post.instagram?.media_id) return false;
   const when = Date.parse(String(post.publish_at ?? ""));
   if (Number.isNaN(when)) return false;
   const last = post.history?.at(-1);
   if (last?.event === "publish_failed" && at.getTime() - Date.parse(last.at) < RETRY_MS) return false;
-  return when <= at.getTime();
+  return when <= at.getTime() && !isMissed(post, at);
 }
 
 // oldest publish_at first; the number breaks a tie. A day takes as many posts as
@@ -76,12 +77,10 @@ export function dueEntries(entries: Entry[], at: Date): Entry[] {
     .sort((a, b) => Date.parse(String(a.post.publish_at)) - Date.parse(String(b.post.publish_at)) || a.dir.localeCompare(b.dir));
 }
 
-export function lateHours(post: Post, at: Date): number {
-  return Math.floor((at.getTime() - Date.parse(String(post.publish_at))) / 3_600_000);
-}
-
-export function isLate(post: Post, at: Date): boolean {
-  return at.getTime() - Date.parse(String(post.publish_at)) > LATE_MS;
+/** Queued, never published, and its time is over by more than an hour. */
+export function isMissed(post: Post, at: Date): boolean {
+  if (post.status !== "queued" || post.instagram?.media_id) return false;
+  return at.getTime() - Date.parse(String(post.publish_at)) > MISSED_MS;
 }
 
 export interface Marker {

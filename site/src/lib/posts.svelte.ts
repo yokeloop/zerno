@@ -186,6 +186,8 @@ export function nextSlot(now: string): string | null {
   const t = plus10(`${now.slice(0, 4)}0`);
   return t === "00:00" ? null : t;
 }
+/** Still in the queue an hour after its time: it went out and the agent has not told the site, or it did not. */
+export const overdue = (p: { state: PostState; plan: string; time: string }, at = Date.now()): boolean => p.state === "queued" && at - Date.parse(`${p.plan}T${p.time}:00+07:00`) > 3_600_000;
 export const addMonth = (m: string, d: number): string => new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5)) - 1 + d, 1)).toISOString().slice(0, 7);
 export const monthName = (m: string): string => new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${m}-01`));
 /** The weeks of a month, Monday first, with the days around it that fill them. */

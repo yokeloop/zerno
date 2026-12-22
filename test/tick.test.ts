@@ -110,7 +110,7 @@ test("tick: a post waits for its hour", async () => {
 });
 
 test("tick: publishes only the oldest due post, writes post.json back, removes the marker", async () => {
-  const b = memBucket(seed(post("003", "2026-10-22T12:00:00Z"), post("004", "2026-10-21T12:00:00Z")));
+  const b = memBucket(seed(post("003", "2026-10-22T12:00:00Z"), post("004", "2026-10-22T11:50:00Z")));
   const { api, calls } = fakeApi();
   const { d } = deps(b.client, api);
   assert.deepEqual(await tick(d), { ok: true, published: "004-x" });
@@ -142,12 +142,20 @@ test("tick: a marker under 30 minutes old waits; an older one is taken over", as
   assert.match(r2.lines.join("\n"), /older than 30 minutes/);
 });
 
-test("tick: a post more than 36 hours late is still published and the delay logged", async () => {
-  const b = memBucket(seed(post("003", "2026-10-20T12:00:00Z")));
-  const { d, lines } = deps(b.client, fakeApi().api);
-  assert.equal((await tick(d)).published, "003-x");
-  assert.match(lines.join("\n"), /late by 48 h/);
-  assert.equal(b.json("posts/003-x/post.json").history[1].late_hours, 48);
+test("tick: a post over an hour late is taken off for the photographer, the one on time goes out", async () => {
+  const b = memBucket(seed(post("003", "2026-10-20T12:00:00Z"), post("004", "2026-10-22T11:04:00Z"), post("005", "2026-10-22T12:00:00Z")));
+  const dry = deps(b.client, fakeApi().api, { dryRun: true });
+  await tick(dry.d);
+  assert.deepEqual(b.writes, [], "a dry run only says it");
+  const { api, calls } = fakeApi();
+  const { d } = deps(b.client, api);
+  assert.equal((await tick(d)).published, "005-x");
+  for (const n of ["003", "004"]) {
+    const p = b.json(`posts/${n}-x/post.json`);
+    assert.deepEqual([p.status, p.history.at(-1)!.event], ["approved", "missed"]);
+  }
+  assert.equal(calls.filter((c) => c.path.endsWith("/media_publish")).length, 1);
+  assert.equal((await tick(d)).published, null, "nothing comes back by itself");
 });
 
 test("tick: a refusal (dead frame URL, missing caption) takes the post off the queue", async () => {
@@ -167,11 +175,11 @@ test("tick: a refusal (dead frame URL, missing caption) takes the post off the q
 });
 
 test("tick: a failure stays queued for a retry; the third one unqueues; the token never leaks", async () => {
-  const b = memBucket(seed(post("003", "2026-10-22T12:00:00Z")));
+  const b = memBucket(seed(post("003", new Date().toISOString())));
   const { api } = fakeApi({ failOn: "media_publish" });
   for (let i = 1; i <= 3; i++) {
-    // history carries the real clock, so the runs are set two hours apart on it
-    const { d, lines } = deps(b.client, api, { now: () => new Date(Date.now() + i * 2 * 3_600_000) });
+    // history carries the real clock, so the runs are set twenty minutes apart on it
+    const { d, lines } = deps(b.client, api, { now: () => new Date(Date.now() + i * 19 * 60_000) });
     assert.deepEqual(await tick(d), { ok: false, published: null });
     assert.ok(!lines.join("\n").includes(TOKEN));
     const p = b.json("posts/003-x/post.json");

@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { emptyPost, type Post } from "../src/post.ts";
-import { dueEntries, failuresSinceScheduled, formatLocal, fresher, isLate, lateHours, lockState, parseMarker, zonedToUtc } from "../src/schedule.ts";
+import { dueEntries, failuresSinceScheduled, formatLocal, fresher, isMissed, lockState, parseMarker, zonedToUtc } from "../src/schedule.ts";
 import { needsRefresh } from "../src/token.ts";
 
 test("zonedToUtc: Bangkok is UTC+7, across a day boundary; bad input refused", () => {
@@ -34,7 +34,7 @@ test("dueEntries: queued and come, oldest first; future, approved, published and
   const due = dueEntries(
     [
       queued("003", "2026-10-22T12:00:00Z"),
-      queued("004", "2026-10-21T12:00:00Z"),
+      queued("004", "2026-10-22T11:30:00Z"),
       queued("005", "2026-10-23T12:00:00Z"),
       queued("007", "2026-10-20T12:00:00Z", "approved"),
       queued("008", "never"),
@@ -45,7 +45,7 @@ test("dueEntries: queued and come, oldest first; future, approved, published and
   assert.deepEqual(due.map((e) => e.dir), ["004-x", "003-x"]);
 });
 
-test("dueEntries: the minute of publish_at decides; a day takes several posts, first the earliest; a failure waits an hour", () => {
+test("dueEntries: the minute of publish_at decides; a day takes several posts, first the earliest; a failure waits fifteen minutes", () => {
   const at = (iso: string) => new Date(iso);
   const p = () => queued("003", "2026-10-22T11:30:00Z");
   assert.deepEqual(dueEntries([p()], at("2026-10-22T11:29:59Z")), []);
@@ -53,18 +53,19 @@ test("dueEntries: the minute of publish_at decides; a day takes several posts, f
   const out = queued("002", "2026-10-22T02:00:00Z", "published");
   out.post.instagram = { media_id: "m", permalink: null, container_id: null, children: [], published_at: "2026-10-22T02:00:30Z" };
   assert.deepEqual(dueEntries([p(), out], at("2026-10-22T11:30:00Z")).map((e) => e.dir), ["003-x"], "a second post on the same day");
-  assert.deepEqual(dueEntries([queued("005", "2026-10-22T11:30:00Z"), p(), queued("004", "2026-10-22T05:00:00Z")], at("2026-10-22T11:30:00Z")).map((e) => e.dir), ["004-x", "003-x", "005-x"], "the same time: the lower number first");
+  assert.deepEqual(dueEntries([queued("005", "2026-10-22T11:30:00Z"), p(), queued("004", "2026-10-22T11:20:00Z")], at("2026-10-22T11:30:00Z")).map((e) => e.dir), ["004-x", "003-x", "005-x"], "the same time: the lower number first");
   const failed = p();
   failed.post.history.push({ at: "2026-10-22T11:30:20Z", event: "publish_failed" });
   assert.deepEqual(dueEntries([failed], at("2026-10-22T11:40:00Z")), []);
-  assert.deepEqual(dueEntries([failed], at("2026-10-22T12:30:20Z")).map((e) => e.dir), ["003-x"]);
+  assert.deepEqual(dueEntries([failed], at("2026-10-22T11:50:20Z")).map((e) => e.dir), ["003-x"]);
 });
 
-test("isLate and lateHours: over 36 hours is late", () => {
-  const p = queued("003", "2026-10-20T12:00:00Z").post;
-  assert.equal(isLate(p, new Date("2026-10-21T23:00:00Z")), false);
-  assert.equal(isLate(p, new Date("2026-10-22T01:00:00Z")), true);
-  assert.equal(lateHours(p, new Date("2026-10-22T01:00:00Z")), 37);
+test("isMissed: over an hour late and still queued; such a post is not due", () => {
+  const e = queued("003", "2026-10-20T12:00:00Z");
+  assert.equal(isMissed(e.post, new Date("2026-10-20T13:00:00Z")), false);
+  assert.equal(isMissed(e.post, new Date("2026-10-20T13:00:01Z")), true);
+  assert.deepEqual(dueEntries([e], new Date("2026-10-20T13:00:01Z")), []);
+  assert.equal(isMissed(queued("003", "2026-10-20T12:00:00Z", "approved").post, new Date("2026-10-22T12:00:00Z")), false);
 });
 
 test("lockState: none is free, under 30 minutes held, older or unreadable stale", () => {

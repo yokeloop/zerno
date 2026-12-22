@@ -86,6 +86,12 @@ export async function runQueue(deps: QueueDeps): Promise<boolean> {
             await deps.settle(s.slug, p.n, { state: "published", permalink: there.instagram?.permalink ?? null });
             deps.out(`${label}: published ${there.instagram?.permalink ?? ""}`);
             moved++;
+          } else if (there?.status === "approved" && there.history.at(-1)?.event !== "approved" && !p.off) {
+            // the publisher gave it back: its time went by, or Instagram refused it
+            const why = there.history.at(-1)!;
+            await deps.settle(s.slug, p.n, { state: "draft" });
+            deps.out(`${label}: did not go out (${why.event}${why.reason ? `: ${why.reason}` : ""}), a draft again: the photographer chooses a new time`);
+            moved++;
           } else if (p.off) {
             // a run that stopped half way may have taken it off already
             if (there?.status === "queued") await deps.unschedule(join(deps.root, p.dir));

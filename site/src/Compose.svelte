@@ -4,7 +4,7 @@
   // desktop); held over another post it trades places with a frame there. The approval on
   // this screen is the photographer's word before the queue: it names the day and the time it shows.
   import { cleanTag, countTags, firstLine, MAX_TAGS, nn, problems, type SeriesPost } from "../../src/site/compose";
-  import { act, bangkokNow, change, dayItems, dayName, pub, shown, srcOf, whenName, type Series } from "./lib/posts.svelte";
+  import { act, bangkokNow, change, dayItems, dayName, overdue, pub, shown, srcOf, whenName, type Series } from "./lib/posts.svelte";
   import Button from "./ui/Button.svelte";
   import Calendar from "./ui/Calendar.svelte";
   import InstaPost from "./ui/InstaPost.svelte";
@@ -142,7 +142,7 @@
   {#if p.state === "published"}
     <span class="note">Published {dayName(p.plan)}</span>
   {:else if p.state === "queued"}
-    <span class="note">{p.off ? "The agent takes it off the queue on its next run" : `In the queue for ${whenName(p)}`}</span>
+    <span class="note">{p.off ? "The agent takes it off the queue on its next run" : overdue(p) ? "Its time has passed: ask the agent whether it went out" : `In the queue for ${whenName(p)}`}</span>
     <Button disabled={busy} onclick={() => run(`${p.n}/${p.off ? "on" : "off"}`)}>{p.off ? "Leave it in" : "Take off the queue"}</Button>
   {:else if p.state === "approved"}
     <span class="note">Approved for {whenName(p)} · tell the agent to queue it</span>

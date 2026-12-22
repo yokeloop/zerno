@@ -113,7 +113,7 @@ When a command prints `zerno pull first`, run `pnpm zerno pull` and repeat the c
 
 ## Who publishes
 
-The dotfiles timer `photo-post-tick.timer` on dirac: every ten minutes it looks at the bucket and takes the oldest queued post whose time has come, and publishes it to @helios_m42. One post a run, the earliest first; a day holds as many posts as the photographer gave it (2026-12-22), posts of the same time go out ten minutes apart. The series «Spectrum» (posts 017–032) was published in full by 2026-12-12; what is queued now: `pnpm zerno queue`.
+The dotfiles timer `photo-post-tick.timer` on dirac: every ten minutes it looks at the bucket and takes the oldest queued post whose time has come, and publishes it to @helios_m42. One post a run, the earliest first; a day holds as many posts as the photographer gave it (2026-12-22), posts of the same time go out ten minutes apart. A post more than an hour late never goes out by itself: the timer takes it off the queue (`missed` in its history), `zerno site queue` makes it a draft on the site, and the photographer chooses a new time (photographer, 2026-12-22). The series «Spectrum» (posts 017–032) was published in full by 2026-12-12; what is queued now: `pnpm zerno queue`.
 
 ## One publisher
 

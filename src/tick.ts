@@ -10,7 +10,7 @@ import { addEvent, normalize, POST_DIR_RE, type Post } from "./post.ts";
 import { checkCaption } from "./checks.ts";
 import { preflight, publish } from "./publish.ts";
 import type { S3Client } from "./s3.ts";
-import { dueEntries, failuresSinceScheduled, formatLocal, isLate, lateHours, lockState, MAX_FAILURES, parseMarker, type Entry } from "./schedule.ts";
+import { dueEntries, failuresSinceScheduled, formatLocal, isMissed, lockState, MAX_FAILURES, parseMarker, type Entry } from "./schedule.ts";
 import { objectKey, type Storage } from "./storage.ts";
 import type { Sleep } from "./instagram.ts";
 
@@ -74,11 +74,30 @@ async function saveWithRetry(deps: TickDeps, key: string, post: Post): Promise<v
   }
 }
 
+/** A post whose time is over by more than an hour never goes out by itself: approved again, `missed` in its history. */
+async function setAside(deps: TickDeps, e: BucketEntry, at: Date): Promise<void> {
+  if (!deps.dryRun) {
+    // the laptop may have dated it again meanwhile, another run may still hold it
+    const key = (file: string) => objectKey(deps.prefix, e.dir, file);
+    if (lockState(parseMarker((await deps.client.get(key(".publishing")))?.toString("utf8") ?? null), at) === "held") return;
+    const fresh = await deps.client.get(key("post.json"));
+    if (fresh === null) return;
+    const post = normalize(JSON.parse(fresh.toString("utf8")), e.dir);
+    if (!isMissed(post, at)) return;
+    post.status = "approved";
+    addEvent(post, "missed", { by: deps.host, publish_at: post.publish_at });
+    await saveWithRetry(deps, key("post.json"), post);
+  }
+  deps.out(`tick: ${e.dir} missed its time (${formatLocal(String(e.post.publish_at))}), ${deps.dryRun ? "would be taken" : "taken"} off the queue: the photographer chooses a new one`);
+}
+
 export async function tick(deps: TickDeps): Promise<TickResult> {
   const at = deps.now();
   const entries = await listBucketPosts(deps.client, deps.prefix, deps.log);
+  const missed = entries.filter((e) => isMissed(e.post, at));
+  for (const e of missed) await setAside(deps, e, at);
   const due = dueEntries(entries, at);
-  if (!due.length) return { ok: true, published: null };
+  if (!due.length) return { ok: !missed.length, published: null };
   const { dir } = due[0];
   if (due.length > 1) deps.log(`due for publishing ${due.length}: ${due.map((e) => e.dir).join(", ")}; this run takes only ${dir}`);
   const key = (file: string) => objectKey(deps.prefix, dir, file);
@@ -98,8 +117,7 @@ export async function tick(deps: TickDeps): Promise<TickResult> {
   if (deps.dryRun) {
     const pf = await preflight(due[0].post, captionErrors, { ig: deps.ig, storage: deps.storage, log: deps.log, save: async () => {} }, "queued");
     for (const p of pf.problems) deps.out(`  REFUSED: ${p}`);
-    const late = isLate(due[0].post, at) ? `, late by ${lateHours(due[0].post, at)} h` : "";
-    deps.out(`tick --dry-run: ${dir} (${formatLocal(String(due[0].post.publish_at))}${late}) — ${pf.ok ? "ok to publish" : "publishing refused"}; nothing created`);
+    deps.out(`tick --dry-run: ${dir} (${formatLocal(String(due[0].post.publish_at))}) — ${pf.ok ? "ok to publish" : "publishing refused"}; nothing created`);
     return { ok: pf.ok, published: null };
   }
 
@@ -124,9 +142,7 @@ export async function tick(deps: TickDeps): Promise<TickResult> {
       deps.out(`tick: ${dir} taken off the queue (status approved), the reasons are in history`);
       return { ok: false, published: null };
     }
-    const late = isLate(post, at) ? lateHours(post, at) : 0;
-    if (late) deps.out(`tick: ${dir} late by ${late} h (publish_at ${post.publish_at}), publishing`);
-    addEvent(post, "publish_started", { by: deps.host, ...(late ? { late_hours: late } : {}) });
+    addEvent(post, "publish_started", { by: deps.host });
     await save(post);
     try {
       await publish(post, caption as string, pdeps);

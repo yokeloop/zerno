@@ -247,6 +247,19 @@ test("queue: taken off, changed and approved again, the same folder carries the 
   assert.ok(p.frames.every((f) => existsSync(join(q.root, "033-silent-voice-01", f))));
 });
 
+test("queue: a post that missed its time is a draft again on the site", async () => {
+  const s = store();
+  const q = queue(s);
+  s.approve("silent-voice", 1, post(s, 1).rev, "2026-12-23", AT);
+  await runQueue(q.deps);
+  const there = q.bucket.get(post(s, 1).dir!)!;
+  there.status = "approved";
+  there.history.push({ at: "2026-12-23T10:30:00Z", event: "missed" });
+  await runQueue(q.deps);
+  assert.equal(post(s, 1).state, "draft");
+  assert.match(q.said.at(-1)!, /did not go out \(missed\)/);
+});
+
 test("queue: a run that stopped before the site heard of it is finished, a day another post holds is shared, a lost render is told", async () => {
   const s = store();
   const q = queue(s);
