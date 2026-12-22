@@ -2,7 +2,7 @@
   // A series: its idea, its posts in order and where each stands. "Order" turns the cards
   // into movable ones; a queued or published post holds its place.
   import { nn } from "../../src/site/compose";
-  import { act, dayName, pub, shown, srcOf, type Series } from "./lib/posts.svelte";
+  import { act, pub, shown, srcOf, whenName, type Series } from "./lib/posts.svelte";
   import Button from "./ui/Button.svelte";
   import PostState from "./ui/PostState.svelte";
   import TopBar from "./ui/TopBar.svelte";
@@ -38,7 +38,7 @@
         <button class="open" onclick={() => go(`/albums/${series.slug}/${p.n}`)}>
           <img class="cover" src={srcOf(p.frames[0], "s")} alt="" />
           <span class="body">
-            <span class="top"><span class="dim">{nn(p.n)} · {p.state === "draft" && !p.date ? `planned ${dayName(p.plan)}` : dayName(p.plan)}</span><PostState state={p.state} off={p.off} /></span>
+            <span class="top"><span class="dim">{nn(p.n)} · {p.state === "draft" && !p.date ? `planned ${whenName(p)}` : whenName(p)}</span><PostState state={p.state} off={p.off} /></span>
             <b>{p.name || "Untitled"}</b>
             <span class="dim">{p.place}</span>
             <span class="rest">{#each p.frames.slice(1) as f (f.id)}<img src={srcOf(f, "s")} alt="" />{/each}</span>

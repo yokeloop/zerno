@@ -7,7 +7,7 @@
 // override), never printed. The queue: schedule puts an approved post in the
 // bucket as queued with publish_at, and `tick` publishes it from the bucket
 // alone; pull brings its post.json back. Publishing today runs from the dotfiles
-// timer photo-post-tick.timer on dirac, once a day at 16:20 Asia/Bangkok.
+// timer photo-post-tick.timer on dirac, every ten minutes, at the time each post names.
 // Threads come later: post.json keeps a `threads` key at null for it.
 
 import { execFileSync } from "node:child_process";
@@ -70,10 +70,10 @@ const HELP: Record<string, string> = {
   zerno preview <post>                   what goes to Instagram + the contact sheet preview.jpg
   zerno approve <post>                   status approved — only after the photographer's word
   zerno publish <post> [--dry-run]       publish; --dry-run checks everything, creates no containers
-  zerno schedule <post> <YYYY-MM-DD>     to the queue: approved → queued on that day (Asia/Bangkok)
+  zerno schedule <post> <YYYY-MM-DD> [HH:MM]  to the queue: approved → queued for that time (Asia/Bangkok)
   zerno unschedule <post>                off the queue: queued → approved
   zerno queue                            the queue: approved and queued, locally and in the bucket
-  zerno tick [--dry-run]                 publish one post from the bucket dated today or earlier (timer)
+  zerno tick [--dry-run]                 publish one post from the bucket whose time has come (timer)
   zerno pull                             post.json from the bucket to the folders where the bucket copy is newer
   zerno status [<post>]                  table of posts or one post
   zerno refresh-token [--check]          refresh the token (--check: how many days are left)
@@ -114,11 +114,11 @@ check has errors, the quota is used up. --dry-run makes all these checks and cre
 containers. Otherwise: containers → FINISHED → media_publish → permalink; post.json
 (status published, instagram, history) locally and in the bucket. On a failure the container ids and
 the error stay in history, exit code 1.`,
-  schedule: `zerno schedule <post> <YYYY-MM-DD>
+  schedule: `zerno schedule <post> <YYYY-MM-DD> [HH:MM]
 
-Only for approved. The date is in Asia/Bangkok; the time is set only by the timer: publishing today
-runs from the dotfiles timer photo-post-tick.timer on dirac, once a day at 16:20 Asia/Bangkok.
-post.json gets publish_at — that date at 16:20 in UTC, status queued and
+Only for approved. Date and time are in Asia/Bangkok, the time in steps of ten minutes, 16:20 when it is
+left out: the dotfiles timer photo-post-tick.timer on dirac looks at the queue every ten minutes.
+post.json gets publish_at — that time in UTC, status queued and
 the event scheduled. The frames must
 already be in the bucket (HEAD of every public URL: 200 + image/jpeg). caption.txt and post.json
 go to the bucket. Refuses if the bucket copy of post.json is newer than the local one (pull).`,
@@ -132,7 +132,7 @@ Posts approved and queued: status and time (Asia/Bangkok) locally and in the buc
   tick: `zerno tick [--dry-run]
 
 For a timer on a machine without the post folders: reads the bucket only. Takes the oldest queued
-post dated today or earlier (at most one per run; none — exits 0 silently), sets the marker
+post whose publish_at has come (one a day in Asia/Bangkok, a failed one again after an hour; none — exits 0 silently), sets the marker
 <post>/.publishing (another run younger than 30 minutes — wait), publishes by the public URLs
 of the frames and writes post.json back to the bucket after every step. Late by more than 36 hours —
 publishes and says so. A refused check — status approved and tick_refused in history;
@@ -466,10 +466,11 @@ function refuseIfBucketNewer(dir: string, local: Post, remote: BucketCopy | null
     fail(`the bucket copy of post.json ${f === "bucket" ? "is newer than the local one" : "diverges from the local one"} (status in the bucket ${remote.post.status}): zerno pull first`);
 }
 
-async function cmdSchedule(dir: string, date: string | undefined, extra: string | undefined): Promise<boolean> {
+async function cmdSchedule(dir: string, date: string | undefined, time = PUBLISH_TIME, extra?: string): Promise<boolean> {
   if (!date) fail(`a date is required\n\n${HELP.schedule}`, 2);
-  if (extra) fail(`extra argument "${extra}": the time is set only by the dotfiles timer photo-post-tick.timer on dirac (${PUBLISH_TIME} ${TZ})`, 2);
-  const publishAt = zonedToUtc(date, PUBLISH_TIME);
+  if (extra) fail(`extra argument "${extra}"\n\n${HELP.schedule}`, 2);
+  if (!/^([01]\d|2[0-3]):[0-5]0$/.test(time)) fail(`time "${time}": HH:MM in steps of ten minutes, ${TZ}`, 2);
+  const publishAt = zonedToUtc(date, time);
   const post = readPost(dir);
   if (post.status !== "approved") fail(`status ${post.status}, schedule only for approved`);
   if (!post.urls || post.urls.length !== post.frames.length) fail("no urls, or their number differs from the number of frames: upload first");
@@ -487,13 +488,10 @@ async function cmdSchedule(dir: string, date: string | undefined, extra: string 
     for (const p of problems) console.log(`  ERROR: ${p}`);
     fail("frames in the bucket do not answer at their public URLs, not queued");
   }
-  const today = formatLocal(new Date().toISOString()).slice(0, 10);
-  if (date < today) console.log(`  warning: ${date} has passed — the post goes out on the next tick`);
-  else if (date === today && Date.parse(publishAt) <= Date.now())
-    console.log(`  warning: the timer already ran today at ${PUBLISH_TIME} — the post goes out tomorrow at ${PUBLISH_TIME} from the dotfiles timer on dirac`);
+  if (Date.parse(publishAt) <= Date.now()) console.log(`  warning: ${date} ${time} has passed — the post goes out on the next tick of the timer on dirac`);
   post.status = "queued";
   post.publish_at = publishAt;
-  addEvent(post, "scheduled", { publish_at: publishAt, local: `${date} ${PUBLISH_TIME} ${TZ}` });
+  addEvent(post, "scheduled", { publish_at: publishAt, local: `${date} ${time} ${TZ}` });
   writePost(dir, post);
   await storage.put(join(dir, post.caption_file), objectKey(bucketPrefix(), dirName(post), post.caption_file), contentType(post.caption_file));
   await putPostJson(storage, dir, post);
@@ -744,7 +742,7 @@ async function cmdSite(sub: string | undefined, arg: string | undefined, rest: s
         console.log(`${s.slug}  ${s.title}`);
         for (const p of s.posts) {
           const bad = p.state === "draft" ? problems(s.title, p) : [];
-          console.log(`  ${nn(p.n)}  ${p.state.padEnd(9)} ${p.state === "draft" && !p.date ? `(${p.plan})` : ` ${p.plan} `}  ${p.name}${p.off ? "  — to take off the queue" : ""}${bad.length ? `  — ${bad.join("; ")}` : ""}`);
+          console.log(`  ${nn(p.n)}  ${p.state.padEnd(9)} ${p.state === "draft" && !p.date ? `(${p.plan})` : ` ${p.plan} `} ${p.time}  ${p.name}${p.off ? "  — to take off the queue" : ""}${bad.length ? `  — ${bad.join("; ")}` : ""}`);
         }
       }
       return true;
@@ -778,7 +776,7 @@ async function cmdSite(sub: string | undefined, arg: string | undefined, rest: s
         },
         upload: cmdUpload,
         approve: cmdApprove,
-        schedule: (dir, date) => cmdSchedule(dir, date, undefined),
+        schedule: (dir, date, time) => cmdSchedule(dir, date, time),
         unschedule: cmdUnschedule,
         pull: cmdPull,
         out: (l) => console.log(l),
@@ -900,7 +898,7 @@ async function main(): Promise<void> {
       ok = await cmdPublish(needPost(ref, cmd), values["dry-run"]);
       break;
     case "schedule":
-      ok = await cmdSchedule(needPost(ref, cmd), positionals[1], positionals[2]);
+      ok = await cmdSchedule(needPost(ref, cmd), positionals[1], positionals[2], positionals[3]);
       break;
     case "unschedule":
       ok = await cmdUnschedule(needPost(ref, cmd));

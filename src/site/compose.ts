@@ -7,7 +7,7 @@ export type PostState = "draft" | "approved" | "queued" | "published";
 export const POST_FRAMES = 10;
 export const MAX_TAGS = 5; // Instagram since 2025-12-18
 export const MAX_CAPTION = 2200;
-export const POST_TIME = "16:20"; // the timer on dirac, Asia/Bangkok
+export const POST_TIME = "16:20"; // the usual time, Asia/Bangkok; the photographer may set another per post
 
 export interface PostFrame {
   id: number;
@@ -33,6 +33,8 @@ export interface SeriesPost {
   state: PostState;
   /** the day the photographer chose or approved, null while it is only planned */
   date: string | null;
+  /** HH:MM in Asia/Bangkok, in steps of ten minutes: how often the timer on dirac looks */
+  time: string;
   /** `date`, or the next free day when there is none */
   plan: string;
   /** the photographer asked to take the post off the queue; the agent does it */
@@ -84,19 +86,20 @@ export const nextDay = (d: string): string => new Date(Date.parse(d) + 86_400_00
 /** Today in Asia/Bangkok (UTC+7, no summer time). */
 export const bangkokDay = (at: Date): string => new Date(at.getTime() + 7 * 3_600_000).toISOString().slice(0, 10);
 
-/** The first day the timer still has a run for: tomorrow once today's 16:20 is over. */
-export function firstDay(at: Date): string {
+export const isTime = (t: unknown): t is string => typeof t === "string" && /^([01]\d|2[0-3]):[0-5]0$/.test(t);
+
+/** The first day `time` can still happen on: tomorrow once it is over today. */
+export function firstDay(at: Date, time: string = POST_TIME): string {
   const local = new Date(at.getTime() + 7 * 3_600_000).toISOString();
-  return local.slice(11, 16) < POST_TIME ? local.slice(0, 10) : nextDay(local.slice(0, 10));
+  return local.slice(11, 16) < time ? local.slice(0, 10) : nextDay(local.slice(0, 10));
 }
 
 /**
  * A day for every post: its own date while that can still happen, else the next free day after
  * the post before it, tomorrow at the earliest. `taken` are days other posts already hold.
  */
-export function planDates(posts: { state: PostState; date: string | null }[], taken: string[], at: Date): string[] {
-  const from = firstDay(at);
-  const fixed = (p: { state: PostState; date: string | null }) => p.date !== null && (p.state !== "draft" || p.date >= from);
+export function planDates(posts: { state: PostState; date: string | null; time?: string }[], taken: string[], at: Date): string[] {
+  const fixed = (p: (typeof posts)[number]) => p.date !== null && (p.state !== "draft" || p.date >= firstDay(at, p.time));
   const busy = new Set([...taken, ...posts.filter(fixed).map((p) => p.date!)]);
   let last = bangkokDay(at);
   return posts.map((p) => {

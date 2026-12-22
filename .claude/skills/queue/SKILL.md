@@ -14,9 +14,9 @@ Every command runs from the root of the zerno repository. Writes to the bucket o
    1. `pnpm zerno check <post>` — frames, caption and `post.json` against Instagram's limits;
    2. `pnpm zerno upload <post>`;
    3. `pnpm zerno approve <post>`;
-   4. `pnpm zerno schedule <post> <YYYY-MM-DD>`.
+   4. `pnpm zerno schedule <post> <YYYY-MM-DD> [HH:MM]` (Asia/Bangkok, 16:20 when left out).
    `zerno pull first` in an answer → `pnpm zerno pull`, then the same command again.
-4. Check: `pnpm zerno queue` shows every named post `queued` in the bucket with its date at 16:20 Asia/Bangkok; `pnpm zerno tick --dry-run` names the next post due and its checks.
+4. Check: `pnpm zerno queue` shows every named post `queued` in the bucket with its date and time in Asia/Bangkok; `pnpm zerno tick --dry-run` names the next post due and its checks.
 5. Report: post → date, and the first one that goes out.
 
-Taking a post off: `pnpm zerno unschedule <post>`, after the photographer's word. Publishing itself is the dotfiles timer `photo-post-tick.timer` on dirac, daily at 16:20 Asia/Bangkok; `publish` and `tick` without `--dry-run` stay off here. After a publication the post's Instagram link is in the bucket's `post.json` (`pnpm zerno pull`, then `pnpm zerno status <post>`).
+Taking a post off: `pnpm zerno unschedule <post>`, after the photographer's word. Publishing itself is the dotfiles timer `photo-post-tick.timer` on dirac, which looks every ten minutes and publishes at most one post a day; `publish` and `tick` without `--dry-run` stay off here. After a publication the post's Instagram link is in the bucket's `post.json` (`pnpm zerno pull`, then `pnpm zerno status <post>`).

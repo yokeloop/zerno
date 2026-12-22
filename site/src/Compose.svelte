@@ -1,10 +1,10 @@
 <script lang="ts">
-  // One post of a series: the order of its frames, its texts, its hashtags, its day and the
+  // One post of a series: the order of its frames, its texts, its hashtags, its day and time and the
   // approval. A frame is held with a tap and put with a second one (or dragged on the
   // desktop); held over another post it trades places with a frame there. The approval on
-  // this screen is the photographer's word before the queue: it names the day it shows.
+  // this screen is the photographer's word before the queue: it names the day and the time it shows.
   import { cleanTag, countTags, firstLine, MAX_TAGS, nn, problems, type SeriesPost } from "../../src/site/compose";
-  import { act, change, dayName, pub, shown, srcOf, type Series } from "./lib/posts.svelte";
+  import { act, change, dayName, pub, shown, srcOf, tenMinutes, whenName, type Series } from "./lib/posts.svelte";
   import Button from "./ui/Button.svelte";
   import InstaPost from "./ui/InstaPost.svelte";
   import PostState from "./ui/PostState.svelte";
@@ -44,9 +44,9 @@
     busy = false;
   }
   const approve = () => {
-    // the day on the button is the day that is approved, whatever the plan becomes meanwhile
-    const n = p.n, date = p.plan;
-    run(`${n}/approve`, (s) => ({ rev: s.posts.find((x) => x.n === n)!.rev, date }));
+    // the day and the time on the button are the ones approved, whatever the plan becomes meanwhile
+    const n = p.n, date = p.plan, time = p.time;
+    run(`${n}/approve`, (s) => ({ rev: s.posts.find((x) => x.n === n)!.rev, date, time }));
   };
   function addOwn(e: SubmitEvent) {
     e.preventDefault();
@@ -92,6 +92,12 @@
       </div>
     </section>
 
+    <section class="day">
+      <label>Day<input type="date" value={p.plan} disabled={locked} onchange={(e) => e.currentTarget.value && change(slug, p.n, { date: e.currentTarget.value })} /></label>
+      <label>Bangkok time<input type="time" step="600" value={p.time} disabled={locked} onchange={(e) => e.currentTarget.value && change(slug, p.n, { time: (e.currentTarget.value = tenMinutes(e.currentTarget.value)) })} /></label>
+      {#if p.permalink}<a class="link" href={p.permalink} target="_blank" rel="noreferrer">Open on Instagram</a>{/if}
+    </section>
+
     <section class="fields">
       <label>Title<input value={p.name} oninput={text("name")} disabled={locked} maxlength="120" /><small>First line: {firstLine(series.title, p.n, p.name)}</small></label>
       <label>Caption<textarea rows="3" value={p.caption} oninput={text("caption")} disabled={locked}></textarea></label>
@@ -112,10 +118,6 @@
       {/if}
     </section>
 
-    <section class="day">
-      <label>Day, 16:20 Bangkok time<input type="date" value={p.plan} disabled={locked} onchange={(e) => e.currentTarget.value && change(slug, p.n, { date: e.currentTarget.value })} /></label>
-      {#if p.permalink}<a class="link" href={p.permalink} target="_blank" rel="noreferrer">Open on Instagram</a>{/if}
-    </section>
     {#if p.state === "draft" && bad.length}<ul class="bad">{#each bad as b (b)}<li>{b}</li>{/each}</ul>{/if}
   </main>
 
@@ -126,13 +128,13 @@
   {#if p.state === "published"}
     <span class="note">Published {dayName(p.plan)}</span>
   {:else if p.state === "queued"}
-    <span class="note">{p.off ? "The agent takes it off the queue on its next run" : `In the queue for ${dayName(p.plan)}, 16:20`}</span>
+    <span class="note">{p.off ? "The agent takes it off the queue on its next run" : `In the queue for ${whenName(p)}`}</span>
     <Button disabled={busy} onclick={() => run(`${p.n}/${p.off ? "on" : "off"}`)}>{p.off ? "Leave it in" : "Take off the queue"}</Button>
   {:else if p.state === "approved"}
-    <span class="note">Approved for {dayName(p.plan)} · the agent queues it</span>
+    <span class="note">Approved for {whenName(p)} · tell the agent to queue it</span>
     <Button disabled={busy} onclick={() => run(`${p.n}/unapprove`)}>Undo</Button>
   {:else}
-    <Button kind="primary" disabled={busy || bad.length > 0} onclick={approve}>Approve for {dayName(p.plan)}, 16:20</Button>
+    <Button kind="primary" disabled={busy || bad.length > 0} onclick={approve}>Approve for {whenName(p)}</Button>
   {/if}
 </footer>
 
@@ -172,7 +174,7 @@
   main .own { height: 34px; width: 130px; border-radius: 17px; border-style: dashed; padding: 0 12px; font-size: 16px; background: none; }
   .small { font-size: 12px; color: var(--dim); margin-top: 12px; }
   .day { display: flex; align-items: flex-end; gap: 14px; }
-  .day label { max-width: 240px; }
+  .day label { flex: 1; max-width: 200px; }
   .link { color: #a8c7fa; font-size: 14px; padding-bottom: 12px; }
   .bad { margin: 0; padding: 10px 12px 10px 28px; border-radius: 10px; background: #1a1712; color: var(--acc); font-size: 13px; }
   .err { border: 1px solid var(--rej); color: var(--rej); background: none; border-radius: 10px; padding: 10px 12px; text-align: left; font-size: 13px; }

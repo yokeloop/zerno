@@ -4,7 +4,7 @@
 // belong to the frame itself and show everywhere.
 
 import { DatabaseSync } from "node:sqlite";
-import { cleanTag, firstDay, isDate, planDates, POST_FRAMES, problems, type PostFrame, type PostState, type Published, type Series, type SeriesPost } from "./compose.ts";
+import { cleanTag, firstDay, isDate, isTime, planDates, POST_FRAMES, problems, type PostFrame, type PostState, type Published, type Series, type SeriesPost } from "./compose.ts";
 import { checkEdit, describe, normalize, NO_EDIT, type Base, type Edit } from "./edit.ts";
 
 export { checkEdit, NO_EDIT, type Edit };
@@ -106,6 +106,7 @@ export interface PostChange {
   /** the same frames in a new order */
   frames?: number[];
   date?: string | null;
+  time?: string;
 }
 
 /** A write the state of the post does not allow; the server answers 409. */
@@ -123,6 +124,7 @@ interface PostRow {
   frames: number[];
   state: PostState;
   date: string | null;
+  time: string;
   off: number;
   dir: string | null;
   permalink: string | null;
@@ -198,6 +200,7 @@ export class Store {
       this.db.exec("INSERT INTO flags (sel, id, flag, at, source) SELECT f.sel, f.id, d.flag, d.at, d.source FROM frames f JOIN decisions d ON d.id = f.id");
     const cols = (this.db.prepare("PRAGMA table_info(frames)").all() as { name: string }[]).map((c) => c.name);
     if (!cols.includes("start")) this.db.exec("ALTER TABLE frames ADD COLUMN start TEXT");
+    if (!(this.db.prepare("PRAGMA table_info(posts)").all() as { name: string }[]).some((c) => c.name === "time")) this.db.exec("ALTER TABLE posts ADD COLUMN time TEXT NOT NULL DEFAULT '16:20'");
     if (!cols.includes("shot")) this.db.exec("ALTER TABLE frames ADD COLUMN shot TEXT");
   }
 
@@ -410,8 +413,8 @@ export class Store {
 
   private writeRow(slug: string, r: PostRow): void {
     this.db
-      .prepare("UPDATE posts SET rev = ?, name = ?, caption = ?, place = ?, tags = ?, frames = ?, state = ?, date = ?, off = ?, dir = ?, permalink = ? WHERE series = ? AND n = ?")
-      .run(r.rev, r.name, r.caption, r.place, JSON.stringify(r.tags), JSON.stringify(r.frames), r.state, r.date, r.off, r.dir, r.permalink, slug, r.n);
+      .prepare("UPDATE posts SET rev = ?, name = ?, caption = ?, place = ?, tags = ?, frames = ?, state = ?, date = ?, time = ?, off = ?, dir = ?, permalink = ? WHERE series = ? AND n = ?")
+      .run(r.rev, r.name, r.caption, r.place, JSON.stringify(r.tags), JSON.stringify(r.frames), r.state, r.date, r.time, r.off, r.dir, r.permalink, slug, r.n);
   }
 
   /** What lies in the bucket is not changed from here: such a post is taken off the queue first. */
@@ -461,7 +464,7 @@ export class Store {
       ...s,
       pool: JSON.parse(s.pool),
       posts: rows[i].map((r): SeriesPost => ({
-        n: r.n, rev: r.rev, name: r.name, caption: r.caption, place: r.place, tags: r.tags, state: r.state, date: r.date, dir: r.dir, permalink: r.permalink,
+        n: r.n, rev: r.rev, name: r.name, caption: r.caption, place: r.place, tags: r.tags, state: r.state, date: r.date, time: r.time, dir: r.dir, permalink: r.permalink,
         off: r.off === 1,
         plan: plan[k++],
         frames: r.frames.map((id) => (frame.get(id) ?? { id, file: "", captured: "", place: "", v: "", rv: null, edit_state: null }) as unknown as PostFrame),
@@ -501,6 +504,10 @@ export class Store {
       if (c.date !== null && !isDate(c.date)) throw new Error("date is YYYY-MM-DD");
       r.date = c.date;
     }
+    if (c.time !== undefined) {
+      if (!isTime(c.time)) throw new Error("time is HH:MM in steps of ten minutes");
+      r.time = c.time;
+    }
     if (JSON.stringify(r) === was) return;
     r.state = "draft";
     r.rev++;
@@ -524,7 +531,7 @@ export class Store {
     });
   }
 
-  /** The post at `from` goes to `to`. The day and the folder stay with the place, the rest moves. */
+  /** The post at `from` goes to `to`. The day, the time and the folder stay with the place, the rest moves. */
   movePost(slug: string, from: number, to: number, now: string): void {
     const all = this.oneSeries(slug, new Date(now)).posts.map((p) => this.postRow(slug, p.n));
     if (![from, to].every((n) => all.some((p) => p.n === n))) throw new Error(`posts are 1 to ${all.length}`);
@@ -537,24 +544,25 @@ export class Store {
         const p = order[i];
         if (p === slot) return;
         this.open(slug, slot.n);
-        this.writeRow(slug, { ...p, n: slot.n, rev: slot.rev + 1, date: slot.date, dir: slot.dir, state: "draft" });
+        this.writeRow(slug, { ...p, n: slot.n, rev: slot.rev + 1, date: slot.date, time: slot.time, dir: slot.dir, state: "draft" });
       });
       this.touch(slug, now);
     });
   }
 
-  /** The photographer's word: this revision, on this day. */
-  approve(slug: string, n: number, rev: number, date: string, at: Date): void {
+  /** The photographer's word: this revision, on this day at this time. */
+  approve(slug: string, n: number, rev: number, date: string, at: Date, time?: string): void {
     const s = this.oneSeries(slug, at);
     const r = this.open(slug, n);
     const p = s.posts.find((x) => x.n === n)!;
     if (r.rev !== rev) throw new Refused("the post has changed meanwhile: look at it again");
     // a page left open since before the approval still shows the old day on its button
     if (r.state === "approved" && r.date !== date) throw new Refused(`post ${n} is already approved for ${r.date}: undo that first to change the day`);
+    if (time !== undefined && time !== r.time) throw new Refused("the time has changed meanwhile: look at it again");
     const bad = problems(s.title, p);
     if (bad.length) throw new Refused(bad.join("; "));
     if (!isDate(date)) throw new Error("date is YYYY-MM-DD");
-    if (date < firstDay(at)) throw new Refused(`${date} is over: choose another day`);
+    if (date < firstDay(at, r.time)) throw new Refused(`${date} ${r.time} is over: choose another day or time`);
     const holds = this.db.prepare("SELECT series, n FROM posts WHERE date = ? AND state <> 'draft' AND NOT (series = ? AND n = ?)").get(date, slug, n) as { series: string; n: number } | undefined;
     if (holds || this.published().some((x) => x.date === date)) throw new Refused(`${date} is taken${holds ? ` by post ${holds.n} of ${holds.series}` : ""}: one post a day`);
     this.tx(() => {

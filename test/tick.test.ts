@@ -101,9 +101,11 @@ test("tick: nothing dated today or earlier is a quiet exit that writes nothing",
   assert.equal(calls.length, 0);
 });
 
-test("tick: a post dated today goes out even before the hour in publish_at", async () => {
+test("tick: a post waits for its hour", async () => {
   const b = memBucket(seed(post("003", "2026-10-22T16:00:00Z")));
-  const { d } = deps(b.client, fakeApi().api);
+  const early = deps(b.client, fakeApi().api, { now: () => new Date("2026-10-22T15:59:59Z") });
+  assert.deepEqual(await tick(early.d), { ok: true, published: null });
+  const { d } = deps(b.client, fakeApi().api, { now: () => new Date("2026-10-22T16:00:00Z") });
   assert.equal((await tick(d)).published, "003-x");
 });
 
@@ -168,7 +170,8 @@ test("tick: a failure stays queued for a retry; the third one unqueues; the toke
   const b = memBucket(seed(post("003", "2026-10-22T12:00:00Z")));
   const { api } = fakeApi({ failOn: "media_publish" });
   for (let i = 1; i <= 3; i++) {
-    const { d, lines } = deps(b.client, api);
+    // history carries the real clock, so the runs are set two hours apart on it
+    const { d, lines } = deps(b.client, api, { now: () => new Date(Date.now() + i * 2 * 3_600_000) });
     assert.deepEqual(await tick(d), { ok: false, published: null });
     assert.ok(!lines.join("\n").includes(TOKEN));
     const p = b.json("posts/003-x/post.json");

@@ -1,7 +1,7 @@
 <script lang="ts">
   // The queue: the next post large, every planned day below it, then what is out already.
   import { nn } from "../../src/site/compose";
-  import { dayName, pub, shown, srcOf } from "./lib/posts.svelte";
+  import { dayName, pub, shown, srcOf, whenName } from "./lib/posts.svelte";
   import PostState from "./ui/PostState.svelte";
   let { go }: { go: (to: string) => void } = $props();
   const plan = $derived(
@@ -9,16 +9,16 @@
   );
   const next = $derived(plan.find((x) => x.p.state === "queued"));
   const note = (p: (typeof plan)[number]["p"]) =>
-    p.off ? "The agent takes it off on its next run" : p.state === "queued" ? "In the bucket, the timer publishes it" : p.state === "approved" ? "Approved, the agent queues it" : "Draft, only planned";
+    p.off ? "The agent takes it off on its next run" : p.state === "queued" ? "In the bucket, the timer publishes it" : p.state === "approved" ? "Approved, tell the agent to queue it" : "Draft, only planned";
   const parts = (d: string) => dayName(d).split(/[ ,]+/);
 </script>
 
 <main>
-  <p class="lead">One post a day at 16:20 Bangkok time</p>
+  <p class="lead">One post a day, Bangkok time</p>
   {#if next}
     <button class="next" onclick={() => go(`/albums/${next.s.slug}/${next.p.n}`)}>
       <img src={srcOf(next.p.frames[0], "s")} alt="" />
-      <span><small>Next · {dayName(next.p.plan)}, 16:20</small><b>{next.s.title} · {nn(next.p.n)}</b><i>{next.p.name} · {next.p.frames.length} frames · {next.p.tags.length} tags</i></span>
+      <span><small>Next · {whenName(next.p)}</small><b>{next.s.title} · {nn(next.p.n)}</b><i>{next.p.name} · {next.p.frames.length} frames · {next.p.tags.length} tags</i></span>
     </button>
   {/if}
   {#each plan as { s, p } (`${s.slug}/${p.n}`)}
@@ -26,7 +26,7 @@
     <button class="row" onclick={() => go(`/albums/${s.slug}/${p.n}`)}>
       <span class="date"><small>{wd}</small><b>{d}</b><small>{m}</small></span>
       <img src={srcOf(p.frames[0], "s")} alt="" />
-      <span class="t"><b>{s.title} · {nn(p.n)}</b><i>{p.name}</i><i>{note(p)}</i></span>
+      <span class="t"><b>{s.title} · {nn(p.n)}</b><i>{p.name}</i><i>{p.time} · {note(p)}</i></span>
       <PostState state={p.state} off={p.off} />
     </button>
   {:else}

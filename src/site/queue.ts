@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { addEvent, emptyPost, folderFrames, hasPost, listPostDirs, nextNumber, readPost, writePost, type Post } from "../post.ts";
-import { formatLocal } from "../schedule.ts";
+import { formatLocal, zonedToUtc } from "../schedule.ts";
 import { exportFinal } from "../series/export.ts";
 import { nn, postText, type PostFrame, type Published, type Series, type SeriesPost } from "./compose.ts";
 
@@ -24,7 +24,7 @@ export interface QueueDeps {
   render: (id: number, out: string) => void;
   upload: (dir: string) => Promise<unknown>;
   approve: (dir: string) => Promise<unknown>;
-  schedule: (dir: string, date: string) => Promise<unknown>;
+  schedule: (dir: string, date: string, time: string) => Promise<unknown>;
   unschedule: (dir: string) => Promise<unknown>;
   pull: () => Promise<unknown>;
   out: (line: string) => void;
@@ -97,8 +97,7 @@ export async function runQueue(deps: QueueDeps): Promise<boolean> {
           const slug = `${s.slug}-${nn(p.n)}`;
           const mine = [...bucket].find(([d]) => d === p.dir || d.slice(4) === slug);
           const tag = mine?.[1].site as { rev?: number } | undefined;
-          const day = mine?.[1].publish_at ? formatLocal(mine[1].publish_at).slice(0, 10) : null;
-          if (mine && mine[1].status === "queued" && tag?.rev === p.rev && day === p.date) {
+          if (mine && mine[1].status === "queued" && tag?.rev === p.rev && mine[1].publish_at === zonedToUtc(p.date!, p.time)) {
             // queued by a run that stopped before it could tell the site
             await deps.settle(s.slug, p.n, { state: "queued", rev: p.rev, dir: mine[0] });
           } else {
@@ -107,12 +106,12 @@ export async function runQueue(deps: QueueDeps): Promise<boolean> {
             const dir = buildFolder(deps, s, p);
             await deps.upload(dir);
             await deps.approve(dir);
-            await deps.schedule(dir, p.date!);
+            await deps.schedule(dir, p.date!, p.time);
             const name = dir.slice(deps.root.length + 1);
             bucket.set(name, readPost(dir));
             await deps.settle(s.slug, p.n, { state: "queued", rev: p.rev, dir: name });
           }
-          deps.out(`${label}: in the queue for ${p.date}`);
+          deps.out(`${label}: in the queue for ${p.date} ${p.time}`);
           moved++;
         }
       } catch (e) {

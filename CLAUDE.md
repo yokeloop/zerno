@@ -95,7 +95,7 @@ The order is `import`, then the photographer's picks, then `series`:
 
 A series is composed on the site, not in the terminal (Albums → the series → the post). The agent drafts it: `pnpm zerno site series <file>` with `{slug, title, idea, pool, posts: [{name, caption, place, tags, frames}]}`, 10 frames a post, every frame rendered from the RAF (`site apply`) first. From then on the order of the frames and of the posts and the days are the photographer's: the draft is refused once they have worked on the series, and `pnpm zerno site texts <file>` changes only titles, captions, places and hashtags, when the photographer asks for new texts. `pnpm zerno site series` without a file shows where every post stands.
 
-**Approve on the site is the photographer's word before the queue**, for that revision of the post on the day the button names; any later change, an edit of one of its frames included, takes the approval back. The agent never calls the site's `approve`, `unapprove`, `swap`, `move` or date routes itself. When posts are approved, `pnpm zerno site queue` carries them: it builds the folder from the very renders the photographer saw, checks, uploads, approves and schedules them, takes off the queue what the photographer took off, and tells the site what was published. The rules shared by the site and the command: `src/site/compose.ts`. The preview has no place in its header, because the publisher sends no location tag.
+**Approve on the site is the photographer's word before the queue**, for that revision of the post on the day and at the time (Asia/Bangkok, steps of ten minutes) the button names, both set by the photographer in the post; any later change, an edit of one of its frames included, takes the approval back. The agent never calls the site's `approve`, `unapprove`, `swap`, `move` or date routes itself. When posts are approved, `pnpm zerno site queue` carries them: it builds the folder from the very renders the photographer saw, checks, uploads, approves and schedules them, takes off the queue what the photographer took off, and tells the site what was published. The rules shared by the site and the command: `src/site/compose.ts`. The preview has no place in its header, because the publisher sends no location tag.
 
 ## Putting a post into the queue
 
@@ -103,7 +103,7 @@ Posts approved on the site go with `pnpm zerno site queue` (above). For posts ma
 
 1. `pnpm zerno upload <post>` — the frames and the caption go to the bucket.
 2. `pnpm zerno approve <post>` — draft becomes approved.
-3. `pnpm zerno schedule <post> <YYYY-MM-DD>` — approved becomes queued.
+3. `pnpm zerno schedule <post> <YYYY-MM-DD> [HH:MM]` — approved becomes queued; the time in Asia/Bangkok, 16:20 when the photographer names none.
 
 The date is the `publish_date` of that post in `series-<first>-<last>.json` in the post folders — the file `keep` wrote and the photographer saw — or a date the photographer names. Never a date of your own.
 
@@ -113,7 +113,7 @@ When a command prints `zerno pull first`, run `pnpm zerno pull` and repeat the c
 
 ## Who publishes
 
-The dotfiles timer `photo-post-tick.timer` on dirac: once a day at 16:20 Asia/Bangkok it takes the oldest queued post dated today or earlier from the bucket and publishes it to @helios_m42. One post a day at most; a day with nothing due passes quietly. The series «Spectrum» (posts 017–032) was published in full by 2026-12-12; what is queued now: `pnpm zerno queue`.
+The dotfiles timer `photo-post-tick.timer` on dirac: every ten minutes it looks at the bucket and takes the oldest queued post whose time has come, and publishes it to @helios_m42. One post a day at most; a day with nothing due passes quietly. The series «Spectrum» (posts 017–032) was published in full by 2026-12-12; what is queued now: `pnpm zerno queue`.
 
 ## One publisher
 

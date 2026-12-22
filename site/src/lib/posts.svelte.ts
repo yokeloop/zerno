@@ -4,7 +4,7 @@
 import type { PostFrame, Published, Series, SeriesPost } from "../../../src/site/compose";
 
 export type { PostFrame, Published, Series, SeriesPost };
-export type Change = { name?: string; caption?: string; place?: string; tags?: string[]; frames?: number[]; date?: string | null };
+export type Change = { name?: string; caption?: string; place?: string; tags?: string[]; frames?: number[]; date?: string | null; time?: string };
 
 const KEY = "zerno-posts-1";
 const stored = (): Record<string, Change> => {
@@ -135,3 +135,7 @@ export async function act(slug: string, path: string, body: (s: Series) => objec
 
 const DAY = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
 export const dayName = (d: string): string => DAY.format(new Date(d));
+/** "Wed, 23 Dec, 16:20" */
+export const whenName = (p: { plan: string; time: string }): string => `${dayName(p.plan)}, ${p.time}`;
+/** The timer looks every ten minutes: 16:27 is 16:20. */
+export const tenMinutes = (t: string): string => `${t.slice(0, 4)}0`;

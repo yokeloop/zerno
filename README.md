@@ -56,7 +56,7 @@ Commands that work:
 - `check <post>` — frames, caption and post.json against Instagram's limits;
 - `upload <post>` — frames, `caption.txt` and `post.json` to the bucket, for a draft only;
 - `approve <post>` — draft → approved, needs a clean check and uploaded urls;
-- `schedule <post> <YYYY-MM-DD>` — approved → queued for that day at 16:20 Asia/Bangkok;
+- `schedule <post> <YYYY-MM-DD> [HH:MM]` — approved → queued for that time in Asia/Bangkok, 16:20 when left out;
 - `unschedule <post>` — queued → approved;
 - `pull` — `post.json` from the bucket into the local folders where the bucket copy is newer;
 - `publish <post> --dry-run` — every check of a publish, no containers created;
@@ -78,7 +78,7 @@ What it reads:
 - the bucket prefix `posts` (`PHOTO_POST_PREFIX`);
 - `PHOTO_POST_HOST` and `PHOTO_POST_MAX_WIDTH`, as in `pnpm zerno --help`.
 
-Publishing runs from the dotfiles timer `photo-post-tick.timer` on dirac, daily at 16:20 Bangkok time. The series "Spectrum" was published in full by 2026-12-11. Switching publishing over to zerno is the artist's decision.
+Publishing runs from the dotfiles timer `photo-post-tick.timer` on dirac, which looks at the queue every ten minutes and publishes a post once its time has come, at most one a day. The series "Spectrum" was published in full by 2026-12-11. Switching publishing over to zerno is the artist's decision.
 
 ### Card import
 

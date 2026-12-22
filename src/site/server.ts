@@ -220,7 +220,7 @@ export function createSite(opts: SiteOptions): { server: Server; store: Store } 
       try {
         if (act === "swap" && m === "POST") store.swapFrames(slug, b.a, b.b, now());
         else if (act === "move" && m === "POST") store.movePost(slug, b.from, b.to, now());
-        else if (step === "approve" && m === "POST") store.approve(slug, n, b.rev, b.date, clock());
+        else if (step === "approve" && m === "POST") store.approve(slug, n, b.rev, b.date, clock(), b.time);
         else if (step === "unapprove" && m === "POST") store.unapprove(slug, n);
         else if ((step === "off" || step === "on") && m === "POST") store.askOff(slug, n, step === "off");
         else if (num && !step && m === "PUT") store.changePost(slug, n, b ?? {}, now());

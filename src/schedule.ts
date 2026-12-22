@@ -6,13 +6,13 @@
 import type { Post } from "./post.ts";
 
 export const TZ = "Asia/Bangkok";
-// the hour of OnCalendar= of the dotfiles timer photo-post-tick.timer on dirac,
-// which runs publishing today once a day at 16:20 Asia/Bangkok;
-// publish_at carries it only so a post.json reads as a full instant
+// the usual time of a post, taken when none is named; the dotfiles timer
+// photo-post-tick.timer on dirac looks at the queue every ten minutes
 export const PUBLISH_TIME = "16:20";
 export const LOCK_MS = 30 * 60_000;
 export const LATE_MS = 36 * 3_600_000;
 export const MAX_FAILURES = 3;
+export const RETRY_MS = 3_600_000;
 
 function offsetMs(at: number, tz: string): number {
   const parts = Object.fromEntries(
@@ -56,17 +56,22 @@ export interface Entry {
   post: Post;
 }
 
-// due when its date in Asia/Bangkok is today or earlier: the timer fires once
-// a day, so the hour inside publish_at does not hold a post back
+// due once its publish_at has come; after a failure it waits an hour, so three
+// failures in a row span hours and not one short outage
 export function isDue(post: Post, at: Date): boolean {
   if (post.status !== "queued" || post.instagram?.media_id) return false;
   const when = Date.parse(String(post.publish_at ?? ""));
   if (Number.isNaN(when)) return false;
-  return formatLocal(String(post.publish_at)).slice(0, 10) <= formatLocal(at.toISOString()).slice(0, 10);
+  const last = post.history?.at(-1);
+  if (last?.event === "publish_failed" && at.getTime() - Date.parse(last.at) < RETRY_MS) return false;
+  return when <= at.getTime();
 }
 
-// oldest publish_at first; the number breaks a tie
+// oldest publish_at first; the number breaks a tie. One post a day in
+// Asia/Bangkok: nothing is due on a day that already has one
 export function dueEntries(entries: Entry[], at: Date): Entry[] {
+  const day = (iso: string) => formatLocal(iso).slice(0, 10);
+  if (entries.some((e) => e.post.instagram?.published_at && day(e.post.instagram.published_at) === day(at.toISOString()))) return [];
   return entries
     .filter((e) => isDue(e.post, at))
     .sort((a, b) => Date.parse(String(a.post.publish_at)) - Date.parse(String(b.post.publish_at)) || a.dir.localeCompare(b.dir));

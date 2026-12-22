@@ -68,6 +68,24 @@ test("store: the order the photographer set stays, a change takes the approval b
   assert.throws(() => s.putSeries(SERIES, NOW), /photographer has worked on it/);
 });
 
+test("store: the photographer's time is approved with the day, both stay with the place in the series", () => {
+  const s = store();
+  assert.equal(post(s, 1).time, "16:20");
+  assert.throws(() => s.changePost("silent-voice", 1, { time: "18:35" }, NOW), /ten minutes/);
+  s.changePost("silent-voice", 1, { date: "2026-12-22", time: "12:50" }, NOW);
+  assert.equal(post(s, 1).plan, "2026-12-23", "12:50 is over at 13:00: planned again");
+  assert.throws(() => s.approve("silent-voice", 1, post(s, 1).rev, "2026-12-22", AT, "12:50"), /is over/);
+  s.changePost("silent-voice", 1, { time: "13:10" }, NOW);
+  assert.equal(post(s, 1).plan, "2026-12-22");
+  assert.throws(() => s.approve("silent-voice", 1, post(s, 1).rev, "2026-12-22", AT, "16:20"), /time has changed/);
+  s.movePost("silent-voice", 2, 1, NOW);
+  assert.deepEqual([post(s, 1).name, post(s, 1).time, post(s, 2).time], ["Two", "13:10", "16:20"]);
+  s.approve("silent-voice", 1, post(s, 1).rev, "2026-12-22", AT, "13:10");
+  assert.equal(post(s, 1).state, "approved");
+  s.changePost("silent-voice", 1, { time: "20:00" }, NOW);
+  assert.equal(post(s, 1).state, "draft", "another time needs another approval");
+});
+
 test("store: an edit of a frame takes the approval back and blocks the next one until it is rendered", () => {
   const s = store();
   const p = post(s, 1);
@@ -177,7 +195,7 @@ function queue(s: Store) {
     exec: (_cmd, args) => writeFileSync(args.at(-1)!, readFileSync(args[0])),
     render: (id, out) => writeFileSync(out, `again ${id}`),
     upload: step("upload", {}), approve: step("approve", { status: "approved" }),
-    schedule: step("schedule", (d) => ({ status: "queued", publish_at: zonedToUtc(d, "16:20") })),
+    schedule: (dir, d, time) => step("schedule", { status: "queued", publish_at: zonedToUtc(d, time) })(dir, `${d} ${time}`),
     unschedule: step("unschedule", { status: "approved", publish_at: null }),
     pull: async () => {}, out: (l) => said.push(l),
   };
@@ -191,11 +209,13 @@ test("queue: only the approved post goes, in the photographer's order and on the
   assert.deepEqual(q.calls, [], "drafts are left alone");
 
   s.changePost("silent-voice", 2, { frames: ids(11).reverse() }, NOW);
+  s.changePost("silent-voice", 2, { time: "19:30" }, NOW);
   s.approve("silent-voice", 2, post(s, 2).rev, "2026-12-29", AT);
   assert.equal(await runQueue(q.deps), true);
   const name = "033-silent-voice-02";
-  assert.deepEqual(q.calls, [`upload ${name}`, `approve ${name}`, `schedule ${name} 2026-12-29`]);
+  assert.deepEqual(q.calls, [`upload ${name}`, `approve ${name}`, `schedule ${name} 2026-12-29 19:30`]);
   const p = readPost(join(q.root, name));
+  assert.equal(p.publish_at, "2026-12-29T12:30:00Z");
   assert.deepEqual(p.frames.map((f) => Number(f.split("-")[1])), ids(11).reverse());
   assert.equal(readFileSync(join(q.root, name, p.frames[0]), "utf8"), "big 20");
   assert.equal(readFileSync(join(q.root, name, "caption.txt"), "utf8"), "Silent Voice · 02 · Two\n\nPaint.\n\nPhuket, Thailand\n\n#graffiti\n");
