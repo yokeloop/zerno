@@ -219,7 +219,7 @@
 </div>
 
 {#if current && !editing}
-  <Viewer frame={current} list={shown} move={(f) => go(`/s/${slug}?f=${f.id}`, true)} close={() => go(`/s/${slug}`)} edit={() => go(`/s/${slug}?f=${current.id}&edit=1`)} />
+  <Viewer sel={slug!} frame={current} list={shown} move={(f) => go(`/s/${slug}?f=${f.id}`, true)} close={() => go(`/s/${slug}`)} edit={() => go(`/s/${slug}?f=${current.id}&edit=1`)} />
 {/if}
 {#if current && editing}
   {#key current.id}

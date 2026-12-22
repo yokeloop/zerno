@@ -2,7 +2,7 @@
 // they wait in localStorage and go out again, oldest first, when the link is back.
 import type { Edit, Frame, Step, Summary, Version } from "./types";
 
-type Job = { kind: "decision"; id: number; body: { flag?: number; stars?: number } } | { kind: "edit"; id: number; body: { edit: Edit; label?: string } };
+type Job = { kind: "decision"; id: number; body: { sel?: string; flag?: number; stars?: number } } | { kind: "edit"; id: number; body: { edit: Edit; label?: string } };
 
 const KEY = "zerno-pending-3";
 const load = (): Job[] => JSON.parse(localStorage.getItem(KEY) || "[]");
@@ -25,7 +25,7 @@ function put(job: Job) {
     // every step goes to the history; a step not sent yet is kept, in order
   } else {
     // a later decision on the same field replaces the earlier one
-    q = q.filter((j) => !(j.kind === "decision" && j.id === job.id && Object.keys(j.body).join() === Object.keys(job.body).join()));
+    q = q.filter((j) => !(j.kind === "decision" && j.id === job.id && j.body.sel === job.body.sel && Object.keys(j.body).join() === Object.keys(job.body).join()));
   }
   q.push(job);
   save(q);
@@ -33,7 +33,8 @@ function put(job: Job) {
   flush();
 }
 
-export const decide = (id: number, body: { flag?: number; stars?: number }) => put({ kind: "decision", id, body });
+/** A flag belongs to the frame in this selection; stars to the frame everywhere. */
+export const decide = (sel: string, id: number, body: { flag?: number; stars?: number }) => put({ kind: "decision", id, body: { sel, ...body } });
 export const saveEdit = (id: number, edit: Edit, label?: string) => put({ kind: "edit", id, body: { edit, label } });
 export const history = (id: number) => get<{ steps: Step[]; versions: Version[] }>(`/api/history/${id}`);
 

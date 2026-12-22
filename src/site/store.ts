@@ -1,6 +1,7 @@
 // The review site's store: selections the agent pushed, their frames, and the
-// photographer's decisions. Decisions are keyed by the catalog id, not by the
-// selection: a frame picked in one selection is picked everywhere it shows.
+// photographer's decisions. A pick or a reject belongs to the frame in one selection:
+// out of the graffiti is not out of the walk it was taken on. Stars, edits and renders
+// belong to the frame itself and show everywhere.
 
 import { DatabaseSync } from "node:sqlite";
 import { cleanTag, firstDay, isDate, planDates, POST_FRAMES, problems, type PostFrame, type PostState, type Published, type Series, type SeriesPost } from "./compose.ts";
@@ -170,6 +171,7 @@ export class Store {
 
   constructor(path: string) {
     this.db = new DatabaseSync(path);
+    const hadFlags = this.db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'flags'").get() !== undefined;
     this.db.exec(`
       PRAGMA journal_mode = WAL;
       CREATE TABLE IF NOT EXISTS selections (slug TEXT PRIMARY KEY, title TEXT NOT NULL, note TEXT NOT NULL, created TEXT NOT NULL);
@@ -178,6 +180,7 @@ export class Store {
         captured TEXT NOT NULL, file TEXT NOT NULL, place TEXT NOT NULL, note TEXT NOT NULL, grp INTEGER,
         w INTEGER NOT NULL, h INTEGER NOT NULL, v TEXT NOT NULL, PRIMARY KEY (sel, id));
       CREATE TABLE IF NOT EXISTS decisions (id INTEGER PRIMARY KEY, flag INTEGER NOT NULL, stars INTEGER NOT NULL, at TEXT NOT NULL, source TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS flags (sel TEXT NOT NULL, id INTEGER NOT NULL, flag INTEGER NOT NULL, at TEXT NOT NULL, source TEXT NOT NULL, PRIMARY KEY (sel, id));
       CREATE TABLE IF NOT EXISTS edits (id INTEGER PRIMARY KEY, edit TEXT NOT NULL, at TEXT NOT NULL, state TEXT NOT NULL, applied_at TEXT);
       CREATE TABLE IF NOT EXISTS renders (id INTEGER PRIMARY KEY, rv TEXT NOT NULL, at TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS track (tst INTEGER PRIMARY KEY, lat REAL NOT NULL, lon REAL NOT NULL, acc REAL, alt REAL, got TEXT NOT NULL);
@@ -190,6 +193,9 @@ export class Store {
         dir TEXT, permalink TEXT, PRIMARY KEY (series, n));
       CREATE TABLE IF NOT EXISTS published (number TEXT PRIMARY KEY, title TEXT NOT NULL, date TEXT NOT NULL, permalink TEXT);
     `);
+    // before 2026-12-22 a flag was the frame's, in decisions: every selection that shows it takes it over once
+    if (!hadFlags)
+      this.db.exec("INSERT INTO flags (sel, id, flag, at, source) SELECT f.sel, f.id, d.flag, d.at, d.source FROM frames f JOIN decisions d ON d.id = f.id");
     const cols = (this.db.prepare("PRAGMA table_info(frames)").all() as { name: string }[]).map((c) => c.name);
     if (!cols.includes("start")) this.db.exec("ALTER TABLE frames ADD COLUMN start TEXT");
     if (!cols.includes("shot")) this.db.exec("ALTER TABLE frames ADD COLUMN shot TEXT");
@@ -218,10 +224,12 @@ export class Store {
       this.db.prepare("INSERT OR REPLACE INTO selections (slug, title, note, created) VALUES (?, ?, ?, ?)").run(sel.slug, sel.title, sel.note, old?.created ?? now);
       this.db.prepare("DELETE FROM frames WHERE sel = ?").run(sel.slug);
       const ins = this.db.prepare("INSERT INTO frames (sel, id, pos, captured, file, place, note, grp, w, h, v, start, shot) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
-      const seed = this.db.prepare("INSERT OR IGNORE INTO decisions (id, flag, stars, at, source) VALUES (?, ?, ?, ?, 'catalog')");
+      const seed = this.db.prepare("INSERT OR IGNORE INTO decisions (id, flag, stars, at, source) VALUES (?, 0, ?, ?, 'catalog')");
+      const seedFlag = this.db.prepare("INSERT OR IGNORE INTO flags (sel, id, flag, at, source) VALUES (?, ?, ?, ?, 'catalog')");
       sel.frames.forEach((f, i) => {
         ins.run(sel.slug, f.id, i, f.captured, f.file, f.place, f.note, f.group, f.w, f.h, f.v, f.start ? JSON.stringify(f.start) : null, f.shot ?? null);
-        if (f.flag !== 0 || f.stars !== 0) seed.run(f.id, f.flag, f.stars, now);
+        if (f.stars !== 0) seed.run(f.id, f.stars, now);
+        if (f.flag !== 0) seedFlag.run(sel.slug, f.id, f.flag, now);
       });
       this.db.exec("COMMIT");
     } catch (e) {
@@ -239,16 +247,16 @@ export class Store {
     const list = this.db
       .prepare(
         `SELECT s.slug, s.title, s.note, s.created, COUNT(f.id) AS frames,
-           COALESCE(SUM(d.flag = 1), 0) AS picked, COALESCE(SUM(d.flag = -1), 0) AS rejected,
-           COALESCE(SUM(d.source = 'site'), 0) AS decided
-         FROM selections s LEFT JOIN frames f ON f.sel = s.slug LEFT JOIN decisions d ON d.id = f.id
+           COALESCE(SUM(g.flag = 1), 0) AS picked, COALESCE(SUM(g.flag = -1), 0) AS rejected,
+           COALESCE(SUM(COALESCE(g.source, '') = 'site' OR (COALESCE(d.source, '') = 'site' AND d.stars > 0)), 0) AS decided
+         FROM selections s LEFT JOIN frames f ON f.sel = s.slug LEFT JOIN decisions d ON d.id = f.id LEFT JOIN flags g ON g.sel = f.sel AND g.id = f.id
          GROUP BY s.slug ORDER BY s.created DESC, s.slug`,
       )
       .all() as unknown as SelectionSummary[];
     // three frames for the card in the library: picked ones first
     const cov = this.db.prepare(
-      `SELECT f.id, f.v FROM frames f LEFT JOIN decisions d ON d.id = f.id WHERE f.sel = ? AND COALESCE(d.flag, 0) >= 0
-       ORDER BY COALESCE(d.flag, 0) DESC, COALESCE(d.stars, 0) DESC, f.pos LIMIT 3`,
+      `SELECT f.id, f.v FROM frames f LEFT JOIN decisions d ON d.id = f.id LEFT JOIN flags g ON g.sel = f.sel AND g.id = f.id WHERE f.sel = ? AND COALESCE(g.flag, 0) >= 0
+       ORDER BY COALESCE(g.flag, 0) DESC, COALESCE(d.stars, 0) DESC, f.pos LIMIT 3`,
     );
     for (const x of list) x.covers = cov.all(x.slug) as unknown as { id: number; v: string }[];
     return list;
@@ -260,9 +268,10 @@ export class Store {
     const rows = this.db
       .prepare(
         `SELECT f.id, f.pos, f.captured, f.file, f.place, f.note, f.grp AS "group", f.w, f.h, f.v, f.start, f.shot,
-           COALESCE(d.flag, 0) AS flag, COALESCE(d.stars, 0) AS stars, CASE WHEN d.source = 'site' THEN d.at END AS decided,
+           COALESCE(g.flag, 0) AS flag, COALESCE(d.stars, 0) AS stars,
+           CASE WHEN g.source = 'site' THEN g.at WHEN d.source = 'site' AND d.stars > 0 THEN d.at END AS decided,
            e.edit AS edit, e.state AS edit_state, r.rv AS rv
-         FROM frames f LEFT JOIN decisions d ON d.id = f.id LEFT JOIN edits e ON e.id = f.id LEFT JOIN renders r ON r.id = f.id
+         FROM frames f LEFT JOIN decisions d ON d.id = f.id LEFT JOIN flags g ON g.sel = f.sel AND g.id = f.id LEFT JOIN edits e ON e.id = f.id LEFT JOIN renders r ON r.id = f.id
          WHERE f.sel = ? ORDER BY f.pos`,
       )
       .all(slug) as any[];
@@ -270,15 +279,18 @@ export class Store {
     return { summary, frames };
   }
 
-  /** The photographer's decision on one frame; only fields given change. */
-  decide(id: number, change: { flag?: number; stars?: number }, now: string): Decision {
+  /** The photographer's decision on one frame; only fields given change. The flag is set in selection `sel`, without one in every selection that shows the frame. */
+  decide(id: number, change: { flag?: number; stars?: number }, now: string, sel?: string): Decision {
     if (!this.db.prepare("SELECT 1 FROM frames WHERE id = ? LIMIT 1").get(id)) throw new Error(`frame ${id} is in no selection`);
     if (change.flag !== undefined && ![-1, 0, 1].includes(change.flag)) throw new Error("flag is -1, 0 or 1");
     if (change.stars !== undefined && !(Number.isInteger(change.stars) && change.stars >= 0 && change.stars <= 5)) throw new Error("stars are 0 to 5");
-    const cur = this.db.prepare("SELECT flag, stars FROM decisions WHERE id = ?").get(id) as { flag: number; stars: number } | undefined;
-    const flag = (change.flag ?? cur?.flag ?? 0) as Flag;
-    const stars = change.stars ?? cur?.stars ?? 0;
-    this.db.prepare("INSERT OR REPLACE INTO decisions (id, flag, stars, at, source) VALUES (?, ?, ?, ?, 'site')").run(id, flag, stars, now);
+    const sels = (this.db.prepare("SELECT sel FROM frames WHERE id = ?").all(id) as { sel: string }[]).map((r) => r.sel).filter((x) => sel === undefined || x === sel);
+    if (!sels.length) throw new Error(`frame ${id} is not in ${sel}`);
+    if (change.flag !== undefined) for (const x of sels) this.db.prepare("INSERT OR REPLACE INTO flags (sel, id, flag, at, source) VALUES (?, ?, ?, ?, 'site')").run(x, id, change.flag, now);
+    if (change.stars !== undefined)
+      this.db.prepare("INSERT INTO decisions (id, flag, stars, at, source) VALUES (?, 0, ?, ?, 'site') ON CONFLICT (id) DO UPDATE SET stars = excluded.stars, at = excluded.at, source = 'site'").run(id, change.stars, now);
+    const flag = ((this.db.prepare("SELECT flag FROM flags WHERE sel = ? AND id = ?").get(sels[0], id) as { flag: number } | undefined)?.flag ?? 0) as Flag;
+    const stars = (this.db.prepare("SELECT stars FROM decisions WHERE id = ?").get(id) as { stars: number } | undefined)?.stars ?? 0;
     return { id, flag, stars, at: now, source: "site" };
   }
 
@@ -363,9 +375,17 @@ export class Store {
     return this.db.prepare("SELECT tst, lat, lon, acc, alt FROM track WHERE tst BETWEEN ? AND ? ORDER BY tst").all(from, to) as unknown as TrackPoint[];
   }
 
-  /** Decisions the photographer made on the site, for the agent's mirror on einstein. */
+  /** Decisions the photographer made on the site, one per frame, for the agent's mirror on einstein: picked anywhere is picked. */
   decisions(): Decision[] {
-    return this.db.prepare("SELECT id, flag, stars, at, source FROM decisions WHERE source = 'site' ORDER BY id").all() as unknown as Decision[];
+    return this.db
+      .prepare(
+        `WITH f AS (SELECT id, CASE WHEN MAX(flag) = 1 THEN 1 ELSE MIN(flag) END AS flag, MAX(at) AS at FROM flags WHERE source = 'site' GROUP BY id),
+              s AS (SELECT id, stars, at, source FROM decisions),
+              ids AS (SELECT id FROM f UNION SELECT id FROM s WHERE source = 'site')
+         SELECT ids.id, COALESCE(f.flag, 0) AS flag, COALESCE(s.stars, 0) AS stars, MAX(COALESCE(f.at, ''), COALESCE(s.at, '')) AS at, 'site' AS source
+         FROM ids LEFT JOIN f ON f.id = ids.id LEFT JOIN s ON s.id = ids.id ORDER BY ids.id`,
+      )
+      .all() as unknown as Decision[];
   }
 
   // --- series and their posts ---

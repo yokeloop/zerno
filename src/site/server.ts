@@ -169,7 +169,7 @@ export function createSite(opts: SiteOptions): { server: Server; store: Store } 
       const b = await json(req);
       if (!Number.isInteger(b?.id)) return send(res, 400, { error: "id" });
       try {
-        return send(res, 200, store.decide(b.id, { flag: b.flag, stars: b.stars }, now()));
+        return send(res, 200, store.decide(b.id, { flag: b.flag, stars: b.stars }, now(), typeof b.sel === "string" ? b.sel : undefined));
       } catch (e) {
         return send(res, 400, { error: (e as Error).message });
       }

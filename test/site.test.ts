@@ -48,6 +48,38 @@ test("store: decisions are checked and only for frames on the site", () => {
   assert.equal(s.selection("a"), null);
 });
 
+test("store: a reject belongs to the selection it was made in, stars to the frame", () => {
+  const s = new Store(":memory:");
+  s.putSelection({ slug: "walls", title: "Walls", note: "", frames: [frame(1), frame(2)] }, NOW);
+  s.putSelection({ slug: "walk", title: "Walk", note: "", frames: [frame(1)] }, NOW);
+  s.decide(1, { flag: -1 }, NOW, "walls");
+  s.decide(1, { stars: 5 }, NOW, "walls");
+  const of = (slug: string) => s.selection(slug)!.frames.find((f) => f.id === 1)!;
+  assert.deepEqual([of("walls").flag, of("walls").stars], [-1, 5]);
+  assert.deepEqual([of("walk").flag, of("walk").stars], [0, 5]);
+  assert.deepEqual(s.decisions().map((d) => [d.id, d.flag, d.stars]), [[1, -1, 5]]);
+  s.decide(1, { flag: 1 }, NOW, "walk");
+  assert.equal(of("walls").flag, -1);
+  assert.deepEqual(s.decisions().map((d) => [d.id, d.flag]), [[1, 1]], "picked in one selection is picked for the agent");
+  assert.throws(() => s.decide(2, { flag: 1 }, NOW, "walk"), /not in walk/);
+  assert.deepEqual(s.selections().map((x) => [x.slug, x.picked, x.rejected]).sort(), [["walk", 1, 0], ["walls", 0, 1]]);
+});
+
+test("store: flags of the first site are taken over once by every selection that shows the frame", () => {
+  const path = join(mkdtempSync(join(tmpdir(), "zerno-old-")), "site.db");
+  const old = new Store(path);
+  old.putSelection({ slug: "a", title: "A", note: "", frames: [frame(1)] }, NOW);
+  old.putSelection({ slug: "b", title: "B", note: "", frames: [frame(1)] }, NOW);
+  old.db.exec("DROP TABLE flags; INSERT INTO decisions (id, flag, stars, at, source) VALUES (1, -1, 3, 'x', 'site')");
+  old.close();
+  let s = new Store(path);
+  assert.deepEqual(["a", "b"].map((x) => s.selection(x)!.frames[0].flag), [-1, -1]);
+  s.decide(1, { flag: 0 }, NOW, "b");
+  s.close();
+  s = new Store(path);
+  assert.deepEqual(["a", "b"].map((x) => [s.selection(x)!.frames[0].flag, s.selection(x)!.frames[0].stars]), [[-1, 3], [0, 3]]);
+});
+
 async function startSite() {
   const data = mkdtempSync(join(tmpdir(), "zerno-site-"));
   const dist = mkdtempSync(join(tmpdir(), "zerno-dist-"));

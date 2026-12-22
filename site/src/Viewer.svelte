@@ -11,7 +11,7 @@
   import Compare from "./lib/Compare.svelte";
   import type { Frame } from "./lib/types";
 
-  let { frame, list, move, close, edit }: { frame: Frame; list: Frame[]; move: (f: Frame) => void; close: () => void; edit: () => void } = $props();
+  let { sel, frame, list, move, close, edit }: { sel: string; frame: Frame; list: Frame[]; move: (f: Frame) => void; close: () => void; edit: () => void } = $props();
 
   let stageW = $state(0);
   let stageH = $state(0);
@@ -41,7 +41,7 @@
   function set(change: { flag?: -1 | 0 | 1; stars?: number }) {
     if (change.flag !== undefined) frame.flag = change.flag;
     if (change.stars !== undefined) frame.stars = change.stars;
-    decide(frame.id, change);
+    decide(sel, frame.id, change);
     // a pick or a reject moves on; stars keep the frame on screen
     if (change.flag) {
       const g = list[k + 1] ?? null;
