@@ -4,6 +4,7 @@
 import { NO_EDIT, type Base, type Edit, type Values } from "../../src/site/edit";
 import { Engine } from "./lib/gl/engine";
 import { MODEL } from "./lib/gl/model";
+import { loadLut } from "./lib/looks";
 
 const load = (src: string) =>
   new Promise<HTMLImageElement>((ok, bad) => {
@@ -106,4 +107,31 @@ async function report() {
   for (const c of Object.keys(CATS)) out[c] = [await score(c, true), await score(c)];
   return out;
 }
-Object.assign((window as any).calib, { score, fit, report, CATS, STARTS });
+Object.assign((window as any).calib, { score, fit, report, CATS, STARTS, compare });
+
+// A saved edit of the site against OmaRAW's render of it: the page's preview over the base
+// copy (/calib/<id>-base.jpg) next to the render (/calib/<id>-omaraw.jpg), geometry and film table included.
+async function compare(id: number, start: Base, edit: Edit) {
+  const base = await load(`/calib/${id}-base.jpg`);
+  const target = await load(`/calib/${id}-omaraw.jpg`);
+  engine.setBase(base, start);
+  const key = edit.look && !edit.look.key.startsWith("preset:") ? edit.look.key : "";
+  engine.setLut(key ? await loadLut(key) : null);
+  const r = engine.render(edit, { edge: Math.max(target.width, target.height) });
+  const a = pixels(engine.canvas, r.w, r.h), b = pixels(target, r.w, r.h);
+  let mae = 0;
+  const d = [0, 0, 0];
+  for (let i = 0; i < a.length; i += 4)
+    for (let k = 0; k < 3; k++) {
+      mae += Math.abs(a[i + k] - b[i + k]);
+      d[k] += a[i + k] - b[i + k];
+    }
+  const n = a.length / 4;
+  return {
+    mae: +(mae / n / 3).toFixed(2),
+    d: d.map((x) => +(x / n).toFixed(1)),
+    size: [r.w, r.h, target.width, target.height],
+    previewed: !!key || !edit.look,
+    png: engine.canvas.toDataURL("image/jpeg", 0.9),
+  };
+}
