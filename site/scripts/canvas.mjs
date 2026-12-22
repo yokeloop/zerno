@@ -22,6 +22,7 @@ export const SCREENS = {
   Crop: ["Phone · Crop", "/s/{sel}?f={frame}", 390, 844, async (p) => p.click('.ptabs button:has-text("Crop")')],
   Presets: ["Phone · Presets", "/s/{sel}?f={frame}", 390, 844, async (p) => (await p.click('.ptabs button:has-text("Presets")'), await p.waitForTimeout(3500))],
   DeskEdit: ["Desktop · Frame: decide and edit", "/s/{sel}?f={frame}", 1440, 900, async (p) => p.waitForTimeout(3000)],
+  DeskFilters: ["Desktop · Frame, the filters", "/s/{sel}?f={frame}", 1440, 900, async (p) => (await p.click('.right .seg button:has-text("Filters")'), await p.waitForTimeout(4000))],
   DeskEditWide: ["Large display · Frame", "/s/{sel}?f={frame}", 2560, 1330, async (p) => p.waitForTimeout(3000)],
   PShell: ["Phone · Library", "/", 390, 844],
   PGrid: ["Phone · Selection", "/s/{sel}", 390, 844],
