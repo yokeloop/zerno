@@ -13,7 +13,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Op } from "../omaraw.ts";
 import { param } from "../series/edit.ts";
-import { COLORS, describe, NO_EDIT, toOmaraw, ZONES, type Base, type Edit } from "./edit.ts";
+import { COLORS, describe, lookKey, NO_EDIT, toOmaraw, ZONES, type Base, type Edit } from "./edit.ts";
 import type { EditRow } from "./store.ts";
 
 export interface Start {
@@ -73,13 +73,13 @@ export function orientationOf(e: Edit, s: Start): number | null {
   return e.turn === 0 ? s.orientation : at < 0 ? null : CLOCKWISE[(at + e.turn) % 4];
 }
 
-/** Film tables OmaRAW knows: "fuji:<name>" → the .cube path it selects them by. */
+/** Film tables OmaRAW knows: "fuji:<name>", or "film:<name>" for those of site/films.json → the .cube path it selects them by. */
 export function lookPaths(dir: string): Record<string, string> {
   if (!existsSync(dir)) return {};
   const out: Record<string, string> = {};
   for (const f of readdirSync(dir)) {
     const m = f.match(/^(.+?)_sRGB--[0-9a-f]+\.cube$/);
-    if (m) out[`fuji:${m[1]}`] = join(dir, f);
+    if (m) out[lookKey(m[1])] = join(dir, f);
   }
   return out;
 }

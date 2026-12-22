@@ -16,6 +16,15 @@ A, B, C1–C6 and D1–D3 are on the site and on the canvas. The photographer re
 - D2: no «Saturation Adjustment»: OmaRAW has no twin for it. Ask before building one of our own.
 - Preview against OmaRAW, mean error of 255 on two clean frames: Shadows +100 24 → 9 and 19 → 10, Highlights −100 7 → 4 and 26 → 6 (before → after the model); the mixer and the curve show the right direction and about the right strength, the calibration is the roughest.
 
+## Films, presets and styles (done 2026-12-22)
+
+The photographer: more films than Fujifilm's, presets that do not look alike, and a selection that remembers its own settings («этот пресет как бы сохранился сбоку, как пресет этой коллекции»); the mixer «не очень нужен».
+
+- 92 films in seven groups (Kodak, Slide, Negative, Instant, Cinema, Cross, B&W) next to Fujifilm's eleven; 49 presets in eight groups next to X Weekly's fourteen. Both are drawn as tiles on the frame at hand, a group at a time.
+- Checked in OmaRAW on #3780: nine films and six presets, colour and tone as on the page.
+- Lightroom's own and paid presets are not copied. A `.cube` or an enhanced `.xmp` the photographer owns can be imported (`engine.importCreativeProfile`).
+- Open: OmaRAW's looks and presets (OmaRAW, Mine, Спектр) still show «render only».
+
 ## Order of work
 
 1. The canvas catches up with the site as it is today (step A), then gets the new screens (step B). The photographer says yes to B.

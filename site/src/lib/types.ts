@@ -18,6 +18,8 @@ export interface Frame {
   stars: number;
   decided: string | null;
   edit: Edit | null;
+  /** when the edit was saved */
+  edited?: string | null;
   edit_state: "pending" | "applied" | null;
   rv: string | null;
   /** the frame's start in OmaRAW's units: what the base copy was rendered with */

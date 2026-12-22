@@ -41,7 +41,7 @@ function fuji(r: Recipe): Preset & { wb: number | null } {
     grain: GRAIN[r.grain],
     look: r.film ? { key: `fuji:${r.film}`, amount: 100 } : null,
   };
-  return { name: r.name, group: r.bw ? "Black and white" : "Film recipes", note: r.note, edit, wb: r.wb };
+  return { name: r.name, group: "X Weekly", note: r.note, edit, wb: r.wb };
 }
 
 export const RECIPES: (Preset & { wb: number | null })[] = [

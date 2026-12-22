@@ -225,7 +225,7 @@
 </div>
 
 {#if current && walk.length}
-  <Editor sel={slug!} frame={current} list={walk} move={(f) => go(`/s/${slug}?f=${f.id}`, true)} close={() => go(`/s/${slug}`)} />
+  <Editor sel={slug!} frame={current} list={walk} all={sel!.frames} move={(f) => go(`/s/${slug}?f=${f.id}`, true)} close={() => go(`/s/${slug}`)} />
 {/if}
 
 {#if net.offline && net.waiting && !wide}

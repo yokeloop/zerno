@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { buildSelection, checkRequest, pull, rotateArgs, sitePicks, type CatalogFrame } from "../src/site/client.ts";
 import { createSite } from "../src/site/server.ts";
+import { settingsOf, styles, withSettings } from "../src/site/edit.ts";
 import { Store, type FrameIn } from "../src/site/store.ts";
 import { listPicks } from "../src/series/picks.ts";
 import type { SeriesDeps } from "../src/series/deps.ts";
@@ -154,7 +155,7 @@ test("series picks: the site adds picks and its other decisions take catalog pic
 });
 
 import { checkEdit, curveAt, describe as describeEdit, normalize, NO_EDIT, omarawCurve, toOmaraw } from "../src/site/edit.ts";
-import { applyEdits, basePlan, plan, readStart, type Start } from "../src/site/apply.ts";
+import { lookPaths, applyEdits, basePlan, plan, readStart, type Start } from "../src/site/apply.ts";
 
 const START: Start = { exposure: 3, contrast: 1.3, chroma: 0.25, temp: 5000, tint: 0, vibrance: 0, end: 12, orientation: 5, ownGeometry: false, at: NOW };
 const OLD_START: Start = { exposure: 3, contrast: 1.3, chroma: 0.25, orientation: 5, ownGeometry: false, at: NOW };
@@ -429,4 +430,44 @@ test("apply: the mixer is laid over the start's own equalizer, the curve and the
   assert.deepEqual([set("omarawgrade", "lift_H"), set("omarawgrade", "lift_C")], [320, 0.012]);
   assert.equal(ops.filter((o) => o.op === "engine.setCurve").length, 1);
   assert.throws(() => plan(normalize({ mixer: { red: [1, 0, 0] } }), { ...s, mixer: undefined }, "/x", 1), /not read yet/);
+});
+
+test("styles: every different set of settings worn in a selection, the last used first, geometry aside", () => {
+  const look = { key: "film:Portra 400", amount: 100 };
+  const crop = { l: 0, t: 0.1, r: 1, b: 0.9 };
+  const f = (id: number, edit: object | null, edited: string, flag = 0) => ({ id, flag, edited, edit: edit && { ...NO_EDIT, ...edit } });
+  const list = [
+    f(1, { look, exposure: 0.2 }, "2026-12-22T10:00:00Z"),
+    f(2, { look, exposure: 0.2, crop, angle: 1 }, "2026-12-22T12:00:00Z"),
+    f(3, { look, exposure: 0.4 }, "2026-12-22T11:00:00Z"),
+    f(4, { crop }, "2026-12-22T13:00:00Z"),
+    f(5, { exposure: 1 }, "2026-12-22T14:00:00Z", -1),
+    f(6, null, ""),
+  ];
+  const got = styles(list);
+  assert.deepEqual(got.map((s) => s.ids), [[2, 1], [3]], "a crop alone and a rejected frame give no style");
+  assert.equal(got[0].edit.crop, null);
+  const worn = withSettings({ ...NO_EDIT, crop, turn: 1 }, got[1].edit);
+  assert.deepEqual([worn.crop, worn.turn, worn.exposure], [crop, 1, 0.4], "the frame keeps its geometry");
+  assert.equal(JSON.stringify(settingsOf(worn)), got[1].key);
+});
+
+test("film tables: the films of site/films.json have a key of their own, apart from the camera's", () => {
+  const dir = mkdtempSync(join(tmpdir(), "looks-"));
+  for (const n of ["astia_sRGB--ab12.cube", "film Portra 400_sRGB--cd34.cube", "notes.txt"]) writeFileSync(join(dir, n), "");
+  assert.deepEqual(Object.keys(lookPaths(dir)).sort(), ["film:Portra 400", "fuji:astia"]);
+  assert.equal(checkEdit({ ...EDIT, look: { key: "film:Portra 400", amount: 100 } }).look!.key, "film:Portra 400");
+  const { films } = JSON.parse(readFileSync(join(import.meta.dirname, "../site/films.json"), "utf8"));
+  const names = films.map((x: string[]) => x[1]);
+  assert.equal(new Set(names).size, names.length, "no name twice");
+});
+
+test("presets: every filter they name is a film of the list, and none sets the exposure", async () => {
+  const { films } = JSON.parse(readFileSync(join(import.meta.dirname, "../site/films.json"), "utf8"));
+  const names = new Set(films.map((x: string[]) => x[1]));
+  const src = readFileSync(join(import.meta.dirname, "../site/src/lib/library.ts"), "utf8");
+  const used = [...src.matchAll(/film\("([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(used.length > 40);
+  assert.deepEqual(used.filter((n) => !names.has(n)), []);
+  assert.doesNotMatch(src, /exposure:/);
 });

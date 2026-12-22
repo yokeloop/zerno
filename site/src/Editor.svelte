@@ -10,14 +10,14 @@
   import { cubicOut } from "svelte/easing";
   import { fade, fly } from "svelte/transition";
   import { motion } from "./lib/motion";
-  import { CALIB, CALIB_NAMES, COLOR_NAMES, CONTROLS, describe, isZone, lookName, normalize, NO_EDIT, SECTIONS, show, ZONE_KEYS, type CalibKey, type Color, type Control, type Curves, type Edit, type Tone } from "../../src/site/edit";
+  import { CALIB, CALIB_NAMES, COLOR_NAMES, CONTROLS, describe, isZone, lookName, normalize, NO_EDIT, SECTIONS, settingsOf, show, styles, withSettings, ZONE_KEYS, type CalibKey, type Color, type Control, type Curves, type Edit, type Tone } from "../../src/site/edit";
   import { decide, history, saveEdit } from "./lib/api.svelte";
   import Cropper from "./lib/Cropper.svelte";
   import type { Histogram as H } from "./lib/gl/engine";
   import { ICONS } from "./lib/icons";
   import { looks, type LookInfo } from "./lib/looks";
-  import { lookThumbs } from "./lib/thumbs";
-  import { clipboard, PRESETS, type Preset } from "./lib/presets.svelte";
+  import { drawTiles } from "./lib/thumbs";
+  import { clipboard, PRESETS, withPreset, type Preset } from "./lib/presets.svelte";
   import Stage from "./lib/Stage.svelte";
   import type { Frame, Step, Version } from "./lib/types";
   import Review from "./Review.svelte";
@@ -36,7 +36,7 @@
   import SliderRow from "./ui/SliderRow.svelte";
   import Swatches from "./ui/Swatches.svelte";
 
-  let { sel, frame, list, move, close }: { sel: string; frame: Frame; list: Frame[]; move: (f: Frame) => void; close: () => void } = $props();
+  let { sel, frame, list, all, move, close }: { sel: string; frame: Frame; list: Frame[]; /** every frame of the selection, for its styles */ all: Frame[]; move: (f: Frame) => void; close: () => void } = $props();
 
   // the crop is 4:5 upright unless the photographer chose another (2026-12-21)
   const FOUR_FIVE = 4 / 5;
@@ -74,10 +74,14 @@
   let hist = $state<H | null>(null);
   let error = $state("");
   let shown = $state({ w: 0, h: 0 });
-  const PANELS = "grain-panels";
-  let open = $state<Record<string, boolean>>({ filter: true, light: true, curve: true, color: true, mixer: true, effects: true, calib: false, ...JSON.parse(localStorage.getItem(PANELS) || "{}") });
+  // the mixer starts folded since 2026-12-22 (photographer), also where the old list kept it open
+  const PANELS = "grain-panels-2";
+  let open = $state<Record<string, boolean>>({
+    filter: true, light: true, curve: true, color: true, mixer: false, effects: true, calib: false,
+    ...JSON.parse(localStorage.getItem(PANELS) || JSON.stringify({ ...JSON.parse(localStorage.getItem("grain-panels") || "{}"), mixer: false })),
+  });
   let off = $state<Record<string, boolean>>({});
-  let leftTab = $state<"presets" | "history">("history");
+  let leftTab = $state<"presets" | "history">("presets");
   let allLooks = $state<LookInfo[]>([]);
   let steps = $state<Step[]>([]);
   let versions = $state<Version[]>([]);
@@ -200,6 +204,7 @@
 
   function record(e: Edit, label: string) {
     frame.edit = e;
+    frame.edited = new Date().toISOString();
     frame.edit_state = "pending";
     touched = true;
     saveEdit(frame.id, e, label);
@@ -284,43 +289,70 @@
     commit(l ? `Filter ${l.name}` : "Filter off");
   }
   function applyPreset(p: Preset) {
-    // a preset sets what it names and leaves the geometry alone
-    const e = { ...normalize({ ...NO_EDIT, ...p.edit }), turn: draft.turn, angle: draft.angle, crop: draft.crop };
-    if (p.wb && frame.start) e.temp = Math.round(Math.min(4000, Math.max(-4000, p.wb - frame.start.temp + (p.edit.temp ?? 0))) / 50) * 50;
-    draft = e;
+    draft = withPreset(draft, p, frame.start?.temp);
     commit(`Preset ${p.name}`);
   }
+  function wearStyle(e: Edit, from: number) {
+    draft = withSettings(draft, $state.snapshot(e) as Edit);
+    commit(`Style of #${from}`);
+  }
   function copySettings() {
-    const { turn, angle, crop, ...rest } = normalize($state.snapshot(draft) as Edit);
-    clipboard.edit = rest;
+    clipboard.edit = settingsOf($state.snapshot(draft) as Edit);
     clipboard.from = frame.id;
     say("Settings copied");
   }
   function pasteSettings() {
     if (!clipboard.edit) return;
-    draft = normalize({ ...NO_EDIT, ...structuredClone($state.snapshot(clipboard.edit) as Partial<Edit>), turn: draft.turn, angle: draft.angle, crop: draft.crop });
+    draft = withSettings(draft, $state.snapshot(clipboard.edit) as Edit);
     commit(`Paste settings from #${clipboard.from}`);
   }
 
-  // the tiles show the frame through each film table, with the edit as it was when they were drawn
+  // The tiles show this very frame through each filter, preset and style. Only the group in
+  // sight is drawn, again when the frame or what lies under the tile has changed.
+  let group = $state(localStorage.getItem("grain-films") ?? "Fujifilm");
+  const SHELVES = [...new Set(PRESETS.map((p) => p.group))];
+  let shelf = $state(SHELVES.find((g) => g === localStorage.getItem("grain-presets")) ?? SHELVES[0]);
   let thumbs = $state<Record<string, string>>({});
-  let thumbsFor = "";
-  $effect(() => {
-    if (!(wide ? open.filter && !clean : tool === "filters") || !allLooks.length) return;
-    const f = frame;
-    const { look, ...rest } = $state.snapshot(draft) as Edit;
-    const key = f.id + JSON.stringify(rest);
-    if (key === thumbsFor) return;
+  let drawn = new Map<string, string>();
+  const plain = () => `/img/${frame.id}-s.jpg?v=${frame.v}`;
+  function tiles(shown: boolean, items: { key: string; edit: Edit }[]) {
+    const f = frame, id = frame.id;
+    const todo = shown ? items.filter((x) => drawn.get(x.key) !== id + JSON.stringify(x.edit)) : [];
+    if (!todo.length) return;
+    let alive = true;
     const t = setTimeout(() => {
-      thumbsFor = key;
-      lookThumbs(f, { ...rest, look: null } as Edit, allLooks).then((x) => key === thumbsFor && (thumbs = x)).catch(() => {});
-    }, 700);
+      drawTiles($state.snapshot(f) as Frame, todo, (key, src) => {
+        thumbs[key] = src;
+        drawn.set(key, id + JSON.stringify(todo.find((x) => x.key === key)!.edit));
+      }, () => alive).catch(() => {});
+    }, 250);
+    return () => ((alive = false), clearTimeout(t));
+  }
+  // a slider under the finger does not redraw the tiles: they follow the finished gesture
+  let settled = $state.raw<Edit>(untrack(() => normalize($state.snapshot(draft) as Edit)));
+  $effect(() => {
+    const e = normalize($state.snapshot(draft) as Edit);
+    const t = setTimeout(() => (settled = e), 450);
     return () => clearTimeout(t);
   });
+  $effect(() => {
+    const at = { ...settled, look: null };
+    return tiles(wide ? !!open.filter && !clean : tool === "filters", [{ key: "f:", edit: at }, ...allLooks.filter((l) => l.group === group && l.file).map((l) => ({ key: `f:${l.key}`, edit: { ...at, look: { key: l.key, amount: 100 } } }))]);
+  });
+  const presetsShown = $derived(wide ? leftTab === "presets" && !clean : tool === "presets");
+  const worn = $derived(styles(all));
+  const wears = $derived(JSON.stringify(settingsOf($state.snapshot(draft) as Edit)));
+  $effect(() => tiles(presetsShown, (everyStyle ? worn : worn.slice(0, FEW)).map((s) => ({ key: `s:${s.key}`, edit: withSettings(settled, s.edit) }))));
+  $effect(() => tiles(presetsShown, PRESETS.filter((p) => p.group === shelf).map((p) => ({ key: `p:${p.name}`, edit: withPreset(settled, p, frame.start?.temp) }))));
+  // the last nine used stand in sight, the rest behind a button
+  const FEW = 9;
+  let everyStyle = $state(false);
+  const styleName = (e: Edit) => (e.look ? `${allLooks.find((l) => l.key === e.look!.key)?.name ?? lookName(e.look.key)}${e.look.amount === 100 ? "" : ` ${e.look.amount}`}` : "No filter");
+  const styleRest = (e: Edit) => describe(NO_EDIT, { ...e, look: null }).replace("No change", "");
 
   const lookInfo = $derived(allLooks.find((l) => l.key === draft.look?.key));
   const groups = $derived([...new Set(allLooks.map((l) => l.group))]);
-  let group = $state("Fujifilm");
+
   const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   /** "v2 · rendered 14:05" over the step a version was rendered from */
   function markOf(s: Step): string {
@@ -331,8 +363,9 @@
   const changedIn = (s: string) =>
     s === "filter" ? draft.look !== null : s === "mixer" ? !!normalize(draft).mixer : s === "curve" ? !!normalize(draft).curve : s === "calib" ? !!normalize(draft).calib : CONTROLS.some((c) => c.section === s && draft[c.key] !== 0);
   const PHONE_TOOLS: { key: Tool; label: string }[] = [
-    { key: "light", label: "Light" }, { key: "curve", label: "Curve" }, { key: "color", label: "Color" }, { key: "mixer", label: "Mixer" }, { key: "effects", label: "Effects" },
-    { key: "crop", label: "Crop" }, { key: "filters", label: "Filters" }, { key: "presets", label: "Presets" }, { key: "calib", label: "Calibration" }, { key: "history", label: "History" },
+    { key: "presets", label: "Presets" },
+    { key: "light", label: "Light" }, { key: "curve", label: "Curve" }, { key: "color", label: "Color" }, { key: "effects", label: "Effects" },
+    { key: "filters", label: "Filters" }, { key: "crop", label: "Crop" }, { key: "mixer", label: "Mixer" }, { key: "calib", label: "Calibration" }, { key: "history", label: "History" },
   ];
   $effect(() => {
     // the chips of a section start at its first control
@@ -420,12 +453,12 @@
 
 {#snippet filterTiles()}
   <div class="groups">
-    {#each groups as g}<button class={["grp", group === g && "on"]} onclick={() => (group = g)}>{g}</button>{/each}
+    {#each groups as g}<button class={["grp", group === g && "on"]} onclick={() => ((group = g), localStorage.setItem("grain-films", g))}>{g}</button>{/each}
   </div>
   <div class="tiles">
-    <FilterTile name="None" src={thumbs[""] ?? `/img/${frame.id}-s.jpg?v=${frame.v}`} on={!draft.look} onclick={() => pickLook(null)} />
+    <FilterTile name="None" src={thumbs["f:"] ?? plain()} on={!draft.look} onclick={() => pickLook(null)} />
     {#each allLooks.filter((l) => l.group === group) as l (l.key)}
-      <FilterTile name={l.name} src={l.file ? (thumbs[l.key] ?? `/img/${frame.id}-s.jpg?v=${frame.v}`) : null} on={draft.look?.key === l.key} onclick={() => pickLook(l)} />
+      <FilterTile name={l.name} title={l.note} src={l.file ? (thumbs[`f:${l.key}`] ?? plain()) : null} on={draft.look?.key === l.key} onclick={() => pickLook(l)} />
     {/each}
   </div>
   {#if draft.look}
@@ -439,18 +472,33 @@
 {/snippet}
 
 {#snippet presetList()}
+  <div class="caps pg first">This selection {#if worn.length > FEW}<button class="link" onclick={() => (everyStyle = !everyStyle)}>{everyStyle ? "Fewer" : `All ${worn.length}`}</button>{/if}</div>
+  {#if worn.length}
+    <div class="tiles">
+      {#each everyStyle ? worn : worn.slice(0, FEW) as s (s.key)}
+        <FilterTile name={styleName(s.edit)} sub={styleRest(s.edit)} count={s.ids.length} title="{describe(NO_EDIT, s.edit)} · from #{s.ids[0]}" src={thumbs[`s:${s.key}`] ?? plain()}
+          on={wears === s.key} onclick={() => wearStyle(s.edit, s.ids[0])} />
+      {/each}
+    </div>
+  {:else}
+    <div class="muted small">Edit a frame and its settings appear here, ready for the next one.</div>
+  {/if}
+  <div class="caps pg">Library</div>
+  <div class="groups">
+    {#each SHELVES as g}<button class={["grp", shelf === g && "on"]} onclick={() => ((shelf = g), localStorage.setItem("grain-presets", g))}>{g}</button>{/each}
+  </div>
+  <div class="tiles">
+    {#each PRESETS.filter((p) => p.group === shelf) as p (p.name)}
+      <FilterTile name={p.name} title={p.note ? `${p.name}: ${p.note}` : p.name} src={thumbs[`p:${p.name}`] ?? plain()} onclick={() => applyPreset(p)} />
+    {/each}
+  </div>
+  <div class="caps pg">From another selection</div>
   <div class="clip">
     <Button small onclick={copySettings}>Copy settings</Button>
     <Button small kind={clipboard.edit && clipboard.from !== frame.id ? "primary" : "secondary"} disabled={!clipboard.edit || clipboard.from === frame.id} onclick={pasteSettings}>
       Paste{clipboard.from ? ` from #${clipboard.from}` : ""}
     </Button>
   </div>
-  {#each [...new Set(PRESETS.map((p) => p.group))] as g}
-    <div class="caps pg">{g}</div>
-    {#each PRESETS.filter((p) => p.group === g) as p (p.name)}
-      <button class="preset" onclick={() => applyPreset(p)}><b>{p.name}</b>{#if p.note}<span class="muted">{p.note}</span>{/if}</button>
-    {/each}
-  {/each}
 {/snippet}
 
 {#snippet historyList()}
@@ -528,13 +576,13 @@
           <div class="sect">{@render head("light")}{#if open.light}{@render sliders("light")}{/if}</div>
           <div class="sect">{@render head("curve")}{#if open.curve}<CurveEditor curve={draft.curve} {hist} height={220} input={setCurve} commit={() => commit()} />{/if}</div>
           <div class="sect">{@render head("color")}{#if open.color}{@render sliders("color")}{/if}</div>
+          <div class="sect">{@render head("effects")}{#if open.effects}{@render sliders("effects")}{/if}</div>
           <div class="sect">{@render head("mixer")}{#if open.mixer}
             <Swatches mixer={draft.mixer} bind:value={hue} />
             {#each BANDS as [name], i (name)}
               <SliderRow label={name} value={draft.mixer?.[hue]?.[i] ?? 0} min={-100} max={100} step={1} track={bandTrack(hue, i)} show={signed} input={(v) => setMix(hue, i, v)} commit={(v) => (setMix(hue, i, v), commit())} />
             {/each}
           {/if}</div>
-          <div class="sect">{@render head("effects")}{#if open.effects}{@render sliders("effects")}{/if}</div>
           <div class="sect">{@render head("calib")}{#if open.calib}
             {#each CALIB as c, i (c)}
               {#if CALIB_NAMES[c][0] !== CALIB_NAMES[CALIB[i - 1]]?.[0]}<div class="caps pg">{CALIB_NAMES[c][0]}</div>{/if}
@@ -694,11 +742,15 @@
   .grp.on { background: var(--raised); color: var(--fg); }
   .tiles { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 2px 2px 6px; }
   .tiles::-webkit-scrollbar { display: none; }
-  .wide .tiles { flex-wrap: wrap; overflow: visible; }
+  .wide .tiles { --tile: 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(68px, 1fr)); align-content: start; overflow: visible; }
+  /* a long group of films scrolls in its own window, the sliders stay near */
+  .right .tiles { max-height: 262px; overflow-y: auto; scrollbar-width: thin; }
   .amount { display: grid; grid-template-columns: auto 1fr 36px; gap: 8px; align-items: center; font-size: 12px; margin-top: 6px; }
   .amount input { accent-color: var(--acc); }
   .clip { display: flex; gap: 6px; margin-bottom: 8px; }
-  .pg { margin: 10px 0 4px; }
+  .pg { margin: 14px 0 6px; }
+  .first { margin-top: 2px; }
+  .wide .groups { flex-wrap: wrap; gap: 2px; }
   .preset { display: flex; flex-direction: column; align-items: flex-start; width: 100%; background: none; border: 0; padding: 6px 8px; border-radius: 6px; text-align: left; }
   .preset:hover { background: var(--raised); }
   .preset b { font-weight: 500; font-size: 13px; }

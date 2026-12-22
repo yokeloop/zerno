@@ -10,6 +10,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { deflateSync } from "node:zlib";
+import { lookKey } from "../../src/site/edit.ts";
 
 const PROFILES = process.env.ZERNO_LOOKS_DIR ?? join(homedir(), ".local/share/omaraw/omaraw/creative-profiles");
 const CATALOG = process.env.ZERNO_CATALOG ?? join(homedir(), ".local/share/omaraw/catalog.db");
@@ -62,7 +63,10 @@ const title = (s: string) => s.replace(/\b\w/g, (c) => c.toUpperCase());
 // files are replaced in place, not the folder: a running `pnpm site:dev` keeps serving it
 mkdirSync(OUT, { recursive: true });
 for (const f of readdirSync(OUT)) rmSync(join(OUT, f), { force: true });
-const index: object[] = [];
+const index: { key: string; name: string; group: string; file?: string; size?: number; note?: string }[] = [];
+// the films of site/films.json, in its groups and order (site/scripts/films.ts brings them into OmaRAW)
+const films = (JSON.parse(readFileSync(join(import.meta.dirname, "../films.json"), "utf8")) as { films: [string, string, string][] }).films;
+const order = new Map(films.map(([, name], i) => [`film:${name}`, i]));
 if (existsSync(PROFILES))
   for (const f of readdirSync(PROFILES).sort()) {
     const m = f.match(/^(.+?)_sRGB--[0-9a-f]+\.cube$/);
@@ -76,10 +80,13 @@ if (existsSync(PROFILES))
           const i = (r + g * n + b * n * n) * 3, o = (g * w + b * n + r) * 3;
           for (let c = 0; c < 3; c++) rgb[o + c] = Math.round(Math.min(1, Math.max(0, data[i + c])) * 255);
         }
-    const file = `${m[1].replace(/\s+/g, "-")}.png`;
+    const key = lookKey(m[1]), film = films[order.get(key) ?? -1];
+    if (key.startsWith("film:") && !film) continue; // taken off the list; OmaRAW keeps it for the edits that use it
+    const file = `${m[1].replace(/[^\w-]+/g, "-")}.png`;
     writeFileSync(join(OUT, file), png(w, n, rgb));
-    index.push({ key: `fuji:${m[1]}`, name: title(m[1]), group: "Fujifilm", file, size: n });
+    index.push({ key, name: film?.[1] ?? title(m[1]), group: film?.[0] ?? "Fujifilm", file, size: n });
   }
+index.sort((a, b) => (order.get(a.key) ?? -1) - (order.get(b.key) ?? -1));
 const BUILTIN = ["Warm Portrait", "Clear Landscape", "Soft Colour", "Cinema Dusk", "Silver Monochrome", "Warm Monochrome"];
 BUILTIN.forEach((name, i) => index.push({ key: `builtin:${i + 1}`, name, group: "OmaRAW", note: "only the render from the RAF shows it" }));
 if (existsSync(CATALOG)) {

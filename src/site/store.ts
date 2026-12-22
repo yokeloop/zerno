@@ -44,6 +44,8 @@ export interface FrameOut extends Omit<FrameIn, "flag" | "stars"> {
   decided: string | null;
   /** the photographer's edit, null when none */
   edit: Edit | null;
+  /** when the edit was saved, null when there is none */
+  edited: string | null;
   /** "pending" until the agent carried the edit into the RAF */
   edit_state: "pending" | "applied" | null;
   /** version of the copies rendered from the RAF (<id>-r.jpg, <id>-rs.jpg), null when none */
@@ -273,12 +275,12 @@ export class Store {
         `SELECT f.id, f.pos, f.captured, f.file, f.place, f.note, f.grp AS "group", f.w, f.h, f.v, f.start, f.shot,
            COALESCE(g.flag, 0) AS flag, COALESCE(d.stars, 0) AS stars,
            CASE WHEN g.source = 'site' THEN g.at WHEN d.source = 'site' AND d.stars > 0 THEN d.at END AS decided,
-           e.edit AS edit, e.state AS edit_state, r.rv AS rv
+           e.edit AS edit, e.at AS edited, e.state AS edit_state, r.rv AS rv
          FROM frames f LEFT JOIN decisions d ON d.id = f.id LEFT JOIN flags g ON g.sel = f.sel AND g.id = f.id LEFT JOIN edits e ON e.id = f.id LEFT JOIN renders r ON r.id = f.id
          WHERE f.sel = ? ORDER BY f.pos`,
       )
       .all(slug) as any[];
-    const frames = rows.map((r) => ({ ...r, edit: r.edit ? normalize(JSON.parse(r.edit)) : null, edit_state: r.edit_state ?? null, rv: r.rv ?? null, start: r.start ? JSON.parse(r.start) : null, shot: r.shot ?? null })) as FrameOut[];
+    const frames = rows.map((r) => ({ ...r, edit: r.edit ? normalize(JSON.parse(r.edit)) : null, edited: r.edited ?? null, edit_state: r.edit_state ?? null, rv: r.rv ?? null, start: r.start ? JSON.parse(r.start) : null, shot: r.shot ?? null })) as FrameOut[];
     return { summary, frames };
   }
 

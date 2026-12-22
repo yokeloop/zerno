@@ -1,9 +1,11 @@
 // Presets: whole recipes (filter and sliders) the photographer applies in one tap, and
 // the temporary one: settings copied from a frame to paste on the next. A preset leaves
-// the geometry alone. Film recipes are Fuji X Weekly's camera settings read as the
+// the geometry alone, and the exposure when it does not name one. The library is library.ts;
+// what the photographer made in the selection at hand is styles() in src/site/edit.ts. X Weekly's are camera settings read as the
 // editor's sliders (recipes.ts says how); the photographer's own looks are OmaRAW presets
 // that only the render from the RAF shows.
-import type { Edit } from "../../../src/site/edit";
+import { normalize, NO_EDIT, type Edit } from "../../../src/site/edit";
+import { LIBRARY } from "./library";
 import { RECIPES } from "./recipes";
 
 export interface Preset {
@@ -16,7 +18,14 @@ export interface Preset {
 }
 
 /** OmaRAW's presets (Спектр, Leica Tri-X, X100VI) are filters: Filters lists them from looks/index.json. */
-export const PRESETS: Preset[] = RECIPES;
+export const PRESETS: Preset[] = [...LIBRARY, ...RECIPES];
+
+/** The edit `e` with a preset over it, as the button applies it and its tile shows it. */
+export function withPreset(e: Edit, p: Preset, startTemp?: number): Edit {
+  const out = { ...normalize({ ...NO_EDIT, exposure: e.exposure, ...p.edit }), turn: e.turn, angle: e.angle, crop: e.crop };
+  if (p.wb && startTemp) out.temp = Math.round(Math.min(4000, Math.max(-4000, p.wb - startTemp + (p.edit.temp ?? 0))) / 50) * 50;
+  return out;
+}
 
 const KEY = "zerno-clipboard";
 const saved = (() => {

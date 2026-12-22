@@ -19,7 +19,7 @@ export interface Crop {
 }
 
 export interface Look {
-  /** "fuji:<name>" a film table, "builtin:<n>" an OmaRAW look, "preset:<name>" an OmaRAW preset */
+  /** "fuji:<name>" a table of the camera's films, "film:<name>" one of site/films.json, "builtin:<n>" an OmaRAW look, "preset:<name>" an OmaRAW preset */
   key: string;
   /** 0..200, 100 as made */
   amount: number;
@@ -200,7 +200,7 @@ export function checkEdit(x: any): Edit {
   }
   let look: Look | null = null;
   if (x.look !== null && x.look !== undefined) {
-    if (typeof x.look.key !== "string" || !/^(fuji|builtin|preset):.{1,80}$/.test(x.look.key)) throw new Error("edit: look.key is fuji:, builtin: or preset:");
+    if (typeof x.look.key !== "string" || !/^(fuji|film|builtin|preset):.{1,80}$/.test(x.look.key)) throw new Error("edit: look.key is fuji:, film:, builtin: or preset:");
     look = { key: x.look.key, amount: num(x.look.amount, 0, 200, "look.amount") };
   }
   const e = { turn: x.turn, angle: num(x.angle, -45, 45, "angle"), crop, look } as Edit;
@@ -240,6 +240,40 @@ export const isPlain = (e: Edit | null): boolean =>
 /** Only the geometry of an edit: what the camera copy shows in the comparison. */
 export const geometryOf = (e: Edit): Edit => ({ ...NO_EDIT, turn: e.turn, angle: e.angle, crop: e.crop });
 
+/** An edit without its geometry: what one frame can hand to another. */
+export const settingsOf = (e: Edit): Edit => normalize({ ...e, turn: 0, angle: 0, crop: null });
+
+/** Settings laid over another frame: its geometry stays. */
+export const withSettings = (e: Edit, settings: Edit): Edit => normalize({ ...settings, turn: e.turn, angle: e.angle, crop: e.crop });
+
+export interface Style {
+  /** the settings as text: the same settings are the same style */
+  key: string;
+  edit: Edit;
+  /** the frames that wear it, the last edited first */
+  ids: number[];
+}
+
+/**
+ * The styles of a selection: every different set of settings its frames wear now, the
+ * last used first. Nothing is saved for it: a style is there while a frame wears it, so
+ * trying things on one frame leaves one style behind and not twenty. A rejected frame and
+ * one with nothing but a crop give none.
+ */
+export function styles(frames: { id: number; flag: number; edit: Edit | null; edited?: string | null }[]): Style[] {
+  const out = new Map<string, Style>();
+  const last = (f: { edited?: string | null }) => f.edited ?? "";
+  for (const f of [...frames].sort((a, b) => (last(a) < last(b) ? 1 : last(a) > last(b) ? -1 : 0))) {
+    if (!f.edit || f.flag === -1) continue;
+    const edit = settingsOf(f.edit);
+    if (isPlain(edit)) continue;
+    const key = JSON.stringify(edit), s = out.get(key);
+    if (s) s.ids.push(f.id);
+    else out.set(key, { key, edit, ids: [f.id] });
+  }
+  return [...out.values()];
+}
+
 /** How a control's value reads: "+0.40" for exposure, "+12" for the rest, Kelvin over the start for temp. */
 export function show(key: Tone, v: number, startTemp?: number): string {
   if (key === "temp" && startTemp) return String(Math.round((startTemp + v) / 50) * 50);
@@ -267,7 +301,9 @@ export function describe(a: Edit, b: Edit): string {
   return parts.join(", ") || "No change";
 }
 
-export const lookName = (key: string): string => key.replace(/^(fuji|builtin|preset):/, "");
+export const lookName = (key: string): string => key.replace(/^(fuji|film|builtin|preset):/, "");
+/** The key of a film table by its name in OmaRAW: the films of site/films.json are called "film <name>" there. */
+export const lookKey = (name: string): string => (name.startsWith("film ") ? `film:${name.slice(5)}` : `fuji:${name}`);
 
 /** The frame's start in OmaRAW's units: what the base copy on the site was rendered with. */
 export interface Base {
