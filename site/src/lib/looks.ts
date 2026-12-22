@@ -13,9 +13,12 @@ export interface LookInfo {
   note?: string;
 }
 
+/** the content of the list, from vite.config.ts: a new list is a new address */
+declare const __LOOKS__: string;
+
 let index: Promise<LookInfo[]> | null = null;
 export function looks(): Promise<LookInfo[]> {
-  index ??= fetch("/looks/index.json")
+  index ??= fetch(`/looks/index.json?v=${__LOOKS__}`)
     .then((r) => (r.ok ? r.json() : []))
     .catch(() => []);
   return index;
@@ -30,7 +33,7 @@ export function loadLut(key: string): Promise<Lut | null> {
         const l = all.find((x) => x.key === key);
         if (!l?.file || !l.size) return null;
         const img = new Image();
-        img.src = `/looks/${l.file}`;
+        img.src = `/looks/${l.file}?v=${__LOOKS__}`;
         await img.decode();
         return { size: l.size, image: img };
       }),
