@@ -4,6 +4,18 @@ The photographer's feedback of 2026-12-22 after a day of work on `https://photo.
 
 What the photographer likes and what stays: how the site looks now («мне нравится, как оно выглядит сейчас, и в принципе там все удобно»), the word chips of the phone editor for speed, the order of the post screen. More comments on UX are announced; add them here.
 
+## Done on 2026-12-22
+
+A, B, C1–C6 and D1–D3 are on the site and on the canvas. The photographer reviews tool by tool; their comments go below this list.
+
+- The canvas is written from the live page: `site/scripts/canvas.mjs` (26 screens at 390, 1440 and 2560 px). Run it again after every change of a screen.
+- C1: a post more than an hour late no longer goes out by itself (photographer: «если время прошло публикации, то на ручном приводе»).
+- C4: a reject moves on, a pick stays, because the stars come after it. A pick of a frame nobody edited takes the 4:5 crop along.
+- C5: the wide weights sit under `scale: 2`; the first touch of one of the four sliders moves an old edit over and halves its other values.
+- D: no migration was needed, the new fields are left out of an edit while they change nothing.
+- D2: no «Saturation Adjustment»: OmaRAW has no twin for it. Ask before building one of our own.
+- Preview against OmaRAW, mean error of 255 on two clean frames: Shadows +100 24 → 9 and 19 → 10, Highlights −100 7 → 4 and 26 → 6 (before → after the model); the mixer and the curve show the right direction and about the right strength, the calibration is the roughest.
+
 ## Order of work
 
 1. The canvas catches up with the site as it is today (step A), then gets the new screens (step B). The photographer says yes to B.

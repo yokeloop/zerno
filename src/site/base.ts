@@ -55,7 +55,9 @@ export function sandbox(catalog: string, dir: string = sandboxDir()): string {
 
 /** What makes a base out of date. */
 export function baseKey(start: Start | undefined, editRev: number): string {
-  return start ? `s:${createHash("sha1").update(JSON.stringify(start)).digest("hex").slice(0, 12)}` : `r:${editRev}`;
+  // the start's equalizer, read later for the mixer, does not change the picture
+  const { mixer, ...seen } = start ?? ({} as Start);
+  return start ? `s:${createHash("sha1").update(JSON.stringify(seen)).digest("hex").slice(0, 12)}` : `r:${editRev}`;
 }
 
 /** One line on how the frame was shot, from the RAF: "ISO 500 · 23 mm · f/2 · 1/10000 s · Classic Negative". */

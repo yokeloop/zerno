@@ -317,3 +317,9 @@ imported `.cube` (`~/.local/share/omaraw/omaraw/creative-profiles/<name>_sRGB--<
 
 One OmaRAW process at a time on einstein, whichever catalog: a second one answers
 `Its Develop data is already open in another OmaRAW window.` even on a copy.
+
+## The colour tools of the site (2026-12-22)
+
+- `colorequal`: `hue_*` in degrees added, `sat_*` and `bright_*` factors 0–2 (1 changes nothing), for red, orange, yellow, green, cyan, blue, lavender, magenta. The camera recipes already use it (`sat_red` 1.15), so the site's mixer multiplies the start's values: `Start.mixer`.
+- `primaries`: `red_hue` … in radians (±0.349), `red_purity` … 1 changes nothing. `omarawgrade`: `lift_H` 140 is green, 320 magenta, `lift_C` 0.05 is already strong; it tints from the shadows up into the midtones.
+- `engine.setCurveLinked [bool]`, then `engine.setCurve [channel 0–2, xs, ys, 2]` (2: monotone Hermite; 14 points are taken). Linked, the curve moves the luminance and leaves the colour. Its axis is scene light, about `(x · 0.373)^(1/3.34)`, not the display's tones: `omarawCurve()` in `src/site/edit.ts` carries the points over. OmaRAW has no slider for the saturation of the curve.

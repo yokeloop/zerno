@@ -90,3 +90,7 @@ A Svelte `$effect` tracks every state it reads synchronously, inside the functio
 ## Large intermediate files
 
 Previews of thousands of frames do not go to `/tmp`: 2800 camera previews are 12 GB and fill the quota of the session's folder, after which other commands lose their output. Work in `~/.cache/zerno/<topic>`, take many files per `exiftool` call, and delete the full-size previews batch by batch.
+
+## Trials in a copy of the catalog
+
+Never try things in `~/.cache/zerno/sandbox`: `site push` renders the base copies there and refreshes it only when the real catalog is newer, so a trial left in it would end up in the previews. Copy the two databases into a folder of its own (`cp --reflink=auto`), delete it afterwards. A trial changes the frames it touched for the next trial too: jump back to the start (`engine.jumpHistory`) before measuring, or the numbers lie (2026-12-22: doubled shadows left on #1768 looked like a fault of the new tone scale).
