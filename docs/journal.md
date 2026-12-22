@@ -2,6 +2,19 @@
 
 Newest first. Written by `/journal` (`.claude/skills/journal/SKILL.md`); times are UTC.
 
+## 2026-12-22
+
+### 04:28 UTC — the photographer's edits carried into the RAF, the preview measured against OmaRAW, «язык города» down to 50 frames
+
+**What done:** Carried every edit of the site into the RAF through OmaRAW in two runs (71, then 30 final edits; 0 refused; about 30 s a frame). Measured the site's WebGL preview against OmaRAW's renders of the same edits (`site/calib.html`, `calib.compare`/`calib.edits`): mean error 14.5 of 255 per channel against 31.7 for no preview change, 24 of 71 frames at 10 or less. The preview is about 14 levels brighter than OmaRAW per +1 EV of exposure, darker on dehaze, brighter on texture and vibrance, and lifts big Shadows more; after the final pass, where the photographer raised exposure, the mean over 91 frames is 23.1 at 400 px. A fit of `MODEL` over all 91 applied edits (`calib.fitEdits`) was started and had not finished at this entry. The phone's OwnTracks now posts to `/api/track`: the first two points (Phuket) arrived.
+**Frames:** `yazyk-goroda`: 50 picked, 29 rejected, every pick edited and rendered by OmaRAW (versions on the site). Countries of the 50: Thailand 33 (the abandoned market of 2026-12-05 18, Phuket 8, Bangkok 3, Chiang Mai 1, 2026-12-05 street 3), Laos/Vientiane 10, Bali 7; none of them is in a post already (checked against all post folders). 23 frames of 2026-12-05 and 5 of Phuket have no place keyword. `2026-12-20-reservoir`: its edits carried too.
+**Posts:** none yet; the queue is empty.
+**Code:** `site/src/calib.ts`, `site/scripts/calib-edits.ts`, `CLAUDE.md`.
+**Photographer's decisions:** «давай перегенерим прям все превью и… условимся, что мы это всегда делаем» — after every `site apply` the preview is checked against the new renders and refitted (rule in `CLAUDE.md`). «оставил ровно 50, чтобы это влезло в 5 постов».
+**Still open:** 5 posts cannot hold 50 frames with one country per post and at most 10 frames a carousel; proposed: 6 posts (Laos 10, Bali 7, Thailand 9+9 market, 8+7 streets), or 5 posts with 47 frames, or Bali padded with 3 Thai frames (breaks the one-country rule, only on the photographer's word). Waiting on the choice and on where the abandoned market of 2026-12-05 is.
+**Next:** finish the fit (`calib-edits.ts`, `calib.fitEdits` under `pnpm site:dev`), write the constants and the new error into `site/src/lib/gl/model.ts`, `pnpm zerno site deploy`; then, on the photographer's choice of the post split, `series` for «язык города».
+**Commit:** `5a41761`, `fc9ac59`.
+
 ## 2026-12-21
 
 ### 16:01 UTC — card import, the «язык города» graffiti selection, the review site on fermi and the design of its next version
