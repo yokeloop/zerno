@@ -11,12 +11,13 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { extname, join } from "node:path";
+import { basename, extname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { readEnvFile, requireKeys } from "../config.ts";
 import { catalogPath } from "../omaraw.ts";
+import type { Published, Series } from "./compose.ts";
 import type { Base } from "./edit.ts";
-import { SLUG, type Decision, type EditRow, type FrameIn, type SelectionIn } from "./store.ts";
+import { SLUG, type Decision, type EditRow, type FrameIn, type SelectionIn, type SeriesIn } from "./store.ts";
 
 export const SIZES = { s: { edge: 400, quality: 75 }, m: { edge: 1600, quality: 80 } } as const;
 
@@ -266,4 +267,27 @@ export async function listSelections(cfg: SiteConfig, f: Fetch = fetch): Promise
 
 export async function removeSelection(cfg: SiteConfig, slug: string, f: Fetch = fetch): Promise<void> {
   await call(cfg, "DELETE", `/api/agent/selections/${slug}`, undefined, undefined, f);
+}
+
+// --- series and their posts ---
+
+export const allSeries = (cfg: SiteConfig, f: Fetch = fetch): Promise<{ series: Series[]; published: Published[] }> => call(cfg, "GET", "/api/series", undefined, undefined, f);
+
+export const putSeries = (cfg: SiteConfig, s: SeriesIn, f: Fetch = fetch): Promise<Series> => call(cfg, "PUT", `/api/agent/series/${s.slug}`, JSON.stringify(s), "application/json", f);
+
+/** New texts or tags for one post; the frames, their order and the day are not the agent's to change. */
+export const putTexts = (cfg: SiteConfig, slug: string, n: number, texts: { name?: string; caption?: string; place?: string; tags?: string[] }, f: Fetch = fetch): Promise<Series> =>
+  call(cfg, "PUT", `/api/agent/series/${slug}/${n}`, JSON.stringify(texts), "application/json", f);
+
+export const settlePost = async (cfg: SiteConfig, slug: string, n: number, to: object, f: Fetch = fetch): Promise<void> =>
+  void (await call(cfg, "POST", `/api/agent/series/${slug}/${n}/settle`, JSON.stringify(to), "application/json", f));
+
+export async function pushPublished(cfg: SiteConfig, list: Published[], covers: string[], f: Fetch = fetch): Promise<void> {
+  const have: Record<string, number> = await call(cfg, "GET", "/api/agent/images", undefined, undefined, f);
+  for (const file of covers) {
+    const buf = readFileSync(file);
+    const name = basename(file);
+    if (have[name] !== buf.length) await call(cfg, "PUT", `/api/agent/img/${name}`, new Uint8Array(buf), "image/jpeg", f);
+  }
+  await call(cfg, "PUT", "/api/agent/published", JSON.stringify(list), "application/json", f);
 }

@@ -5,6 +5,8 @@ description: Make Instagram post series from the frames the photographer picked 
 
 # Post series from the picked frames
 
+Frames picked and edited on the review site become a series there: draft it with `pnpm zerno site series <file>` and let the photographer compose and approve it on the site (`CLAUDE.md`, "Series on the review site"). Look at every frame first; keep one light together where the days differ, give each post its own set of at most 5 hashtags, and leave the order to the photographer afterwards. The steps below are for frames picked in OmaRAW.
+
 The script cannot choose a horizon or a crop by eye: you do, between `prepare` and `build`. Every command runs from the root of the zerno repository.
 
 1. When `pgrep -x omaraw` prints a process, ask the photographer to close OmaRAW and wait. Run `pnpm zerno series prepare`. When it prints `no frame picked: nothing to do`, stop and tell the photographer that line.

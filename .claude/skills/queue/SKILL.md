@@ -7,6 +7,7 @@ description: Put kept posts into the Instagram publishing queue and read what is
 
 Every command runs from the root of the zerno repository. Writes to the bucket only after the photographer's word, and only for the posts that word names.
 
+0. Posts approved on the review site: `pnpm zerno site series` shows them with their days, `pnpm zerno site queue` carries them all and reports. The approval there is the word; the steps below are for posts from `series keep`.
 1. State: `pnpm zerno queue` (approved and queued posts, locally and in the bucket) and `pnpm zerno status`. When the local and the bucket column disagree, `pnpm zerno pull` brings the bucket's `post.json` back: the timer writes it after every publication.
 2. Dates: the `publish_date` of each post in `series-<first>-<last>.json` that `series keep` wrote and the photographer saw, or the dates the photographer names. Never a date of your own. One post a day: the timer takes one queued post per run, the oldest due.
 3. Per post, in order, stopping at the first error:

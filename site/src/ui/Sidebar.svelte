@@ -15,7 +15,7 @@
     <div class="none">none yet</div>
   {/each}
   <div class="caps h">Posts</div>
-  <button class={["row", here === "/albums" && "on"]} onclick={() => go("/albums")}><span class="t">Albums</span></button>
+  <button class={["row", here.startsWith("/albums") && "on"]} onclick={() => go("/albums")}><span class="t">Albums</span></button>
   <button class={["row", here === "/queue" && "on"]} onclick={() => go("/queue")}><span class="t">Queue</span></button>
   <div class="foot">
     <button class={["st", here === "/agent" && "on"]} onclick={() => go("/agent")}><span class="dot" style:background={waiting ? "var(--acc)" : "var(--faint)"}></span>{waiting ? `${waiting} ${waiting === 1 ? "edit waits" : "edits wait"} for the agent` : "Nothing waits for the agent"}</button>

@@ -1,7 +1,7 @@
 // The review site: the built Svelte page (site/) for the phone and the laptop,
 // the photographer's decisions and edits, and the JPEG copies of the selections the agent pushed. Runs on
 // fermi behind Traefik with the tailnet-only middleware; the agent's writes also
-// need ZERNO_SITE_TOKEN. No dependencies beyond node itself.
+// need ZERNO_SITE_TOKEN. The photographer composes the posts of a series here too (compose.ts). No dependencies beyond node itself.
 //
 //   ZERNO_SITE_DATA   folder of site.db and img/ (default ./site-data)
 //   ZERNO_SITE_STATIC folder of the built page (default dist/ next to this file, else site/dist)
@@ -13,9 +13,11 @@ import { copyFileSync, createReadStream, existsSync, mkdirSync, readdirSync, rea
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { SLUG, Store, trackPoints, type SelectionIn } from "./store.ts";
+import { isDate, type Published } from "./compose.ts";
+import { SLUG, Store, trackPoints, type SelectionIn, type SeriesIn } from "./store.ts";
 
-export const IMAGE = /^(\d+)-(s|m|r|rs)(?:-([A-Za-z0-9]+))?\.jpg$/;
+// <id>-<copy>[-<version>].jpg of a frame, p<NNN>-s.jpg the cover of a published post
+export const IMAGE = /^(?:(\d+)-(s|m|r|rs)(?:-([A-Za-z0-9]+))?|p\d{3}-s)\.jpg$/;
 const MAX_JSON = 8 << 20;
 const MAX_IMAGE = 16 << 20;
 
@@ -84,6 +86,21 @@ export function checkSelection(x: any): SelectionIn {
   return { slug: x.slug, title: x.title, note: typeof x.note === "string" ? x.note : "", frames: x.frames };
 }
 
+export function checkSeries(x: any): SeriesIn {
+  const bad = (what: string) => Object.assign(new Error(`series: ${what}`), { code: 400 });
+  const words = (v: unknown) => Array.isArray(v) && v.every((t) => typeof t === "string");
+  if (typeof x?.slug !== "string" || !SLUG.test(x.slug)) throw bad("slug");
+  if (typeof x.title !== "string" || !x.title.trim()) throw bad("title");
+  if (!words(x.pool)) throw bad("pool is a list of hashtags");
+  if (!Array.isArray(x.posts) || !x.posts.length) throw bad("posts");
+  x.posts.forEach((p: any, i: number) => {
+    for (const k of ["name", "caption", "place"]) if (typeof p?.[k] !== "string") throw bad(`post ${i + 1} ${k}`);
+    if (!words(p.tags)) throw bad(`post ${i + 1} tags`);
+    if (!Array.isArray(p.frames) || !p.frames.every(Number.isInteger)) throw bad(`post ${i + 1} frames are catalog ids`);
+  });
+  return { slug: x.slug, title: x.title.trim(), idea: typeof x.idea === "string" ? x.idea : "", pool: x.pool, posts: x.posts };
+}
+
 export function createSite(opts: SiteOptions): { server: Server; store: Store } {
   if (!opts.token) throw new Error("ZERNO_SITE_TOKEN is required");
   const imgDir = join(opts.data, "img");
@@ -95,7 +112,8 @@ export function createSite(opts: SiteOptions): { server: Server; store: Store } 
       const from = join(imgDir, `${id}-${k}.jpg`), to = join(imgDir, `${id}-${k}-${rv}.jpg`);
       if (existsSync(from) && !existsSync(to) && /^[A-Za-z0-9]+$/.test(rv)) copyFileSync(from, to);
     }
-  const now = () => (opts.now ?? (() => new Date()))().toISOString().replace(/\.\d{3}Z$/, "Z");
+  const clock = opts.now ?? (() => new Date());
+  const now = () => clock().toISOString().replace(/\.\d{3}Z$/, "Z");
   const dist = opts.static ?? staticDir();
 
   const agent = (req: IncomingMessage) => req.headers.authorization === `Bearer ${opts.token}`;
@@ -192,8 +210,55 @@ export function createSite(opts: SiteOptions): { server: Server; store: Store } 
       }
     }
 
+    // series and their posts; every write answers with the series as it is now
+    if (m === "GET" && path === "/api/series") return send(res, 200, { series: store.allSeries(clock()), published: store.published() });
+    const se = path.match(/^\/api\/series\/([a-z0-9-]+)\/(?:(swap|move)|(\d+)(?:\/(approve|unapprove|off|on))?)$/);
+    if (se && (m === "PUT" || m === "POST")) {
+      const [, slug, act, num, step] = se;
+      const n = Number(num);
+      const b = await json(req);
+      try {
+        if (act === "swap" && m === "POST") store.swapFrames(slug, b.a, b.b, now());
+        else if (act === "move" && m === "POST") store.movePost(slug, b.from, b.to, now());
+        else if (step === "approve" && m === "POST") store.approve(slug, n, b.rev, b.date, clock());
+        else if (step === "unapprove" && m === "POST") store.unapprove(slug, n);
+        else if ((step === "off" || step === "on") && m === "POST") store.askOff(slug, n, step === "off");
+        else if (num && !step && m === "PUT") store.changePost(slug, n, b ?? {}, now());
+        else return send(res, 405, { error: "method" });
+        return send(res, 200, store.oneSeries(slug, clock()));
+      } catch (e) {
+        return send(res, (e as any).code ?? 400, { error: (e as Error).message });
+      }
+    }
+
     if (path.startsWith("/api/agent/")) {
       if (!agent(req)) return send(res, 401, { error: "agent token required" });
+      const as = path.match(/^\/api\/agent\/series\/([a-z0-9-]+)(?:\/(\d+)(\/settle)?)?$/);
+      if (as && (m === "PUT" || m === "POST")) {
+        const b = await json(req);
+        const n = Number(as[2]);
+        try {
+          if (m === "PUT" && !as[2]) {
+            const s = checkSeries(b);
+            if (s.slug !== as[1]) return send(res, 400, { error: "slug in the path and in the body differ" });
+            store.putSeries(s, now());
+          } else if (m === "PUT" && !as[3]) {
+            // the order and the day are the photographer's: the agent rewrites texts and tags only
+            store.changePost(as[1], n, { name: b.name, caption: b.caption, place: b.place, tags: b.tags }, now(), "agent");
+          } else if (m === "POST" && as[3] && ["queued", "draft", "published"].includes(b?.state)) store.settle(as[1], n, b);
+          else return send(res, 400, { error: "nothing to do" });
+          return send(res, 200, store.oneSeries(as[1], clock()));
+        } catch (e) {
+          return send(res, (e as any).code ?? 400, { error: (e as Error).message });
+        }
+      }
+      if (m === "PUT" && path === "/api/agent/published") {
+        const b = await json(req);
+        const ok = Array.isArray(b) && b.every((p: any) => /^\d{3}$/.test(p?.number) && typeof p.title === "string" && isDate(p.date) && (p.permalink === null || typeof p.permalink === "string"));
+        if (!ok) return send(res, 400, { error: "published: [{number, title, date, permalink}]" });
+        store.putPublished(b as Published[]);
+        return send(res, 200, { ok: true });
+      }
       if (m === "GET" && path === "/api/agent/images")
         return send(res, 200, Object.fromEntries(readdirSync(imgDir).filter((n) => IMAGE.test(n)).map((n) => [n, statSync(join(imgDir, n)).size])));
       if (m === "GET" && path === "/api/agent/decisions") return send(res, 200, store.decisions());

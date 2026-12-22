@@ -1,5 +1,6 @@
 <script lang="ts">
-  // grain's shell. Routes: / the library, /s/<slug> a selection, /albums, /queue, /agent;
+  // grain's shell. Routes: / the library, /s/<slug> a selection, /albums, /albums/<series>[/<n>[/preview]],
+  // /queue, /agent;
   // ?f=<id> a frame on top of a selection, &edit=1 the editor. The phone has tabs at the
   // bottom, the desktop a sidebar; the frame and the editor open over both. History works
   // with the phone's back gesture.
@@ -10,7 +11,12 @@
   import Agent from "./Agent.svelte";
   import Editor from "./Editor.svelte";
   import Grid from "./Grid.svelte";
-  import Posts from "./Posts.svelte";
+  import { loadSeries, pub } from "./lib/posts.svelte";
+  import Albums from "./Albums.svelte";
+  import Compose from "./Compose.svelte";
+  import Preview from "./Preview.svelte";
+  import Queue from "./Queue.svelte";
+  import SeriesPage from "./SeriesPage.svelte";
   import Viewer from "./Viewer.svelte";
   import Mark from "./ui/Mark.svelte";
   import SelectionCard from "./ui/SelectionCard.svelte";
@@ -30,7 +36,10 @@
 
   const url = $derived(new URL(path, location.origin));
   const slug = $derived(url.pathname.match(/^\/s\/([a-z0-9-]+)/)?.[1] ?? null);
-  const screen = $derived(slug ? "selection" : url.pathname === "/albums" ? "albums" : url.pathname === "/queue" ? "queue" : url.pathname === "/agent" ? "agent" : "library");
+  const screen = $derived(slug ? "selection" : url.pathname.startsWith("/albums") ? "albums" : url.pathname === "/queue" ? "queue" : url.pathname === "/agent" ? "agent" : "library");
+  const album = $derived(url.pathname.match(/^\/albums\/([a-z0-9-]+)(?:\/(\d+)(\/preview)?)?$/));
+  const series = $derived(album ? (pub.series?.find((s) => s.slug === album[1]) ?? null) : null);
+  const post = $derived(series && album?.[2] ? (series.posts.find((p) => p.n === Number(album[2])) ?? null) : null);
   const fid = $derived(Number(url.searchParams.get("f")) || null);
   const editing = $derived(url.searchParams.get("edit") === "1");
 
@@ -82,6 +91,11 @@
       loadList();
       loadStatus();
     });
+  });
+
+  // Albums and the queue: once per visit of the screen; every write answers with the new state
+  $effect(() => {
+    if (screen === "albums" || screen === "queue") untrack(() => loadSeries());
   });
 
   // the agent's render of an edit arrives later: look again while edits wait
@@ -159,9 +173,18 @@
     {:else if screen === "agent"}
       <TopBar title="Agent" sub="Edits carried into the RAF" large={!wide} />
       <Agent {status} {go} />
-    {:else if screen === "albums" || screen === "queue"}
-      <TopBar title={screen === "albums" ? "Albums" : "Queue"} large={!wide} />
-      <Posts kind={screen} />
+    {:else if series && post && album?.[3]}
+      <Preview {series} {post} {go} />
+    {:else if series && post}
+      <Compose {series} {post} {go} />
+    {:else if series}
+      <SeriesPage {series} {go} />
+    {:else if screen === "albums"}
+      <TopBar title="Albums" large={!wide} />
+      <Albums {go} />
+    {:else if screen === "queue"}
+      <TopBar title="Queue" large={!wide} />
+      <Queue {go} />
     {:else if list}
       <TopBar title="Library" large={!wide}>
         {#snippet lead()}{#if !wide}<Mark size={28} />{/if}{/snippet}
@@ -190,7 +213,7 @@
       </main>
     {/if}
   </div>
-  {#if !wide && !current}
+  {#if !wide && !current && !album}
     <TabBar tabs={[...TABS]} value={screen === "selection" ? "library" : screen} onpick={(k) => go(k === "library" ? "/" : `/${k}`)} badge={{ agent: waiting }} />
   {/if}
 </div>

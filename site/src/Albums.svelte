@@ -1,0 +1,39 @@
+<script lang="ts">
+  // Albums: the series the agent drafted, each with its posts' covers and where they stand.
+  import Mark from "./ui/Mark.svelte";
+  import { pub, srcOf } from "./lib/posts.svelte";
+  let { go }: { go: (to: string) => void } = $props();
+  const count = (s: { posts: { state: string }[] }, k: string) => s.posts.filter((p) => p.state === k).length;
+</script>
+
+{#if pub.series?.length}
+  <main>
+    {#each pub.series as s (s.slug)}
+      <button class="card" onclick={() => go(`/albums/${s.slug}`)}>
+        <span class="covers">{#each s.posts.slice(0, 5) as p (p.n)}<img src={srcOf(p.frames[0], "s")} alt="" />{/each}</span>
+        <b>{s.title}</b>
+        <span class="meta">{s.posts.length} posts · {["draft", "approved", "queued", "published"].filter((k) => count(s, k)).map((k) => `${count(s, k)} ${k}`).join(" · ")}</span>
+      </button>
+    {/each}
+  </main>
+{:else if pub.series}
+  <main class="empty">
+    <div style="opacity: .45"><Mark size={64} /></div>
+    <b>No series yet</b>
+    <p>Ask the agent for posts from your picks («собери посты») and the series appears here to compose.</p>
+  </main>
+{:else}
+  <main class="empty"><p>{pub.offline ? "The site does not answer." : "Loading…"}</p></main>
+{/if}
+
+<style>
+  main { padding: 4px 14px 24px; display: grid; gap: 12px; max-width: 760px; margin: 0 auto; }
+  .card { background: var(--panel); border: 0; border-radius: var(--r14); overflow: hidden; padding: 0 0 12px; text-align: left; display: flex; flex-direction: column; gap: 3px; }
+  .card b { font-size: 17px; font-weight: 600; padding: 9px 12px 0; }
+  .covers { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; }
+  .covers img { width: 100%; aspect-ratio: 4 / 5; object-fit: cover; display: block; }
+  .meta { font-size: 12px; color: var(--dim); padding: 0 12px; }
+  .empty { justify-items: center; text-align: center; padding: 80px 36px; gap: 14px; max-width: 460px; }
+  .empty b { font-size: 19px; }
+  .empty p { font-size: 14px; color: var(--dim); line-height: 1.5; margin: 0; }
+</style>

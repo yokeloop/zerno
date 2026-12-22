@@ -52,7 +52,9 @@ import { openCatalog } from "./series/catalog.ts";
 import { runSeries } from "./series/command.ts";
 import { applyEdits, LOOKS_DIR, lookPaths, readStarts, startsPath, writeStarts } from "./site/apply.ts";
 import { makeBases } from "./site/base.ts";
-import { cacheDir as siteCacheDir, checkRequest, findTools, listSelections as siteList, mirrorPath, pendingEdits, publishRender, pull as sitePull, push as sitePush, readCatalog, readMirror, removeSelection as siteRemove, siteConfig, sitePicks } from "./site/client.ts";
+import { cacheDir as siteCacheDir, checkRequest, findTools, listSelections as siteList, mirrorPath, pendingEdits, publishRender, allSeries, pull as sitePull, push as sitePush, pushPublished, putSeries, putTexts, readCatalog, readMirror, removeSelection as siteRemove, settlePost, siteConfig, sitePicks } from "./site/client.ts";
+import { nn, problems } from "./site/compose.ts";
+import { publishedHere, runQueue } from "./site/queue.ts";
 import type { SitePicks } from "./series/picks.ts";
 import { takenDates } from "./series/taken.ts";
 import { daysLeft, refreshAndSave, refreshBeforeTick } from "./token.ts";
@@ -77,7 +79,7 @@ const HELP: Record<string, string> = {
   zerno refresh-token [--check]          refresh the token (--check: how many days are left)
   zerno import [<card>]                  copy the Fuji card into day folders and add the new frames to the OmaRAW catalog
   zerno series <prepare|build|keep|undo> [<run>]  post series from the frames picked in OmaRAW
-  zerno site <push|pull|apply|list|rm|deploy> [<file>|<slug>|<id>…]  the review site on fermi: selections out, decisions and edits back
+  zerno site <push|pull|apply|series|texts|queue|list|rm|deploy> [<file>|<slug>|<id>…]  the review site on fermi: selections out, decisions and edits back
 
 <post> — a folder path, NNN or NNN-slug. Details: zerno <command> --help
 Environment: PHOTO_POST_ROOT (post folders), PHOTO_POST_CONFIG (s3.env, ig.env), PHOTO_POST_PREFIX (posts),
@@ -91,7 +93,7 @@ without a post.json, post.json is written for it with its number (this is how po
   check: `zerno check <post>
 
 Frames NN-<name>.jpg (1–10, JPEG, up to 8 MB, width 320–1440, aspect ratio 4:5 … 1.91:1),
-caption (up to 2200 characters, up to 30 hashtags), the fields of post.json. Exit code 1 on an error.`,
+caption (up to 2200 characters, up to 5 hashtags), the fields of post.json. Exit code 1 on an error.`,
   upload: `zerno upload <post>
 
 For a draft it first updates frames from the folder. Puts the frames, caption.txt and post.json into
@@ -171,7 +173,7 @@ Environment: ZERNO_CATALOG (the catalog, ~/.local/share/omaraw/catalog.db), RAW_
 ~/Pictures/RAW), ZERNO_STATE (the folder of import-pending.json, $XDG_STATE_HOME/zerno or ~/.local/state/zerno).
 OmaRAW must be closed. Places, flags, ratings and labels are not set.
 Needs raw-sync, exiftool, sqlite3 and omaraw on PATH.`,
-  site: `zerno site <push|pull|apply|list|rm|deploy> [<file>|<slug>|<id>…]
+  site: `zerno site <push|pull|apply|series|texts|queue|list|rm|deploy> [<file>|<slug>|<id>…]
 
 The review site (tailnet only, ZERNO_SITE_URL in ~/.config/zerno/site.env with ZERNO_SITE_TOKEN):
   push <file>  a selection: JSON {slug, title, note?, frames: [{id, note?, group?}]}; makes JPEG copies from the
@@ -181,9 +183,17 @@ The review site (tailnet only, ZERNO_SITE_URL in ~/.config/zerno/site.env with Z
   apply [<id>…] the photographer's edits from the site (turn, horizon, crop, exposure, contrast, saturation)
                carried into the RAF through OmaRAW (closed first), laid over the frame's start kept in
                ~/.local/state/zerno/site-starts.json, a snapshot before the first one; the render goes back to the site;
+  series [<file>] a series for the photographer to compose: JSON {slug, title, idea, pool, posts: [{name, caption,
+               place, tags, frames: [ids, in order]}]}, 10 frames a post; refused once the photographer has worked
+               on that series. Without a file: every series, its posts, days and what keeps a post from approval;
+  texts <file> new texts for single posts, the frames and their order stay: JSON {slug, posts: [{n, name?, caption?,
+               place?, tags?}]}; an approved post becomes a draft again;
+  queue        the posts approved on the site go into the publishing queue on the day approved there (folder,
+               check, upload, approve, schedule), the ones the photographer took off come back, and the site
+               hears what was published;
   list         the selections on the site with their counts;
   rm <slug>    takes a selection off the site; the decisions and the copies stay;
-  deploy       builds the page (pnpm site:build), copies src/site/{server.ts,store.ts,edit.ts} and site/dist to
+  deploy       builds the page (pnpm site:build), copies src/site/{server.ts,store.ts,edit.ts,compose.ts} and site/dist to
                /srv/zerno-site/app on fermi and restarts the
                container of the Dokploy stack zerno/site (deploy/site/compose.yml).
 Only the copies of the frames named leave einstein, never a raw file.`,
@@ -260,7 +270,7 @@ function cmdCheck(dir: string): boolean {
   const r = runCheck(dir, post);
   console.log(`${dirName(post)}: ${post.status}, frames ${r.frames.length}`);
   for (const f of r.frames) console.log(`  ${f.name}  ${f.width}x${f.height}  ${f.colorspace}  ${mb(f.bytes)}`);
-  if (r.caption !== null) console.log(`  caption: ${captionLength(r.caption)}/2200 characters, hashtags ${hashtags(r.caption).length}/30`);
+  if (r.caption !== null) console.log(`  caption: ${captionLength(r.caption)}/2200 characters, hashtags ${hashtags(r.caption).length}/5`);
   printReport(r);
   console.log(r.errors.length ? `errors: ${r.errors.length}` : "check: ok");
   return r.errors.length === 0;
@@ -319,7 +329,7 @@ function cmdPreview(dir: string): boolean {
   console.log("caption:\n-----");
   console.log(caption);
   console.log("-----");
-  console.log(`characters ${captionLength(caption)}/2200, hashtags ${hashtags(caption).length}/30`);
+  console.log(`characters ${captionLength(caption)}/2200, hashtags ${hashtags(caption).length}/5`);
   const sheet = join(dir, "preview.jpg");
   const cols = String(Math.min(frames.length, 5));
   execFileSync(
@@ -722,13 +732,68 @@ async function cmdSite(sub: string | undefined, arg: string | undefined, rest: s
       );
       return true;
     }
+    case "series": {
+      if (arg) {
+        const s = await putSeries(cfg, JSON.parse(readFileSync(arg, "utf8")));
+        console.log(`series ${s.slug}: ${s.posts.length} posts, ${s.posts.reduce((k, p) => k + p.frames.length, 0)} frames\n  ${cfg.url}/albums/${s.slug}`);
+        return true;
+      }
+      const { series } = await allSeries(cfg);
+      if (!series.length) console.log("no series on the site");
+      for (const s of series) {
+        console.log(`${s.slug}  ${s.title}`);
+        for (const p of s.posts) {
+          const bad = p.state === "draft" ? problems(s.title, p) : [];
+          console.log(`  ${nn(p.n)}  ${p.state.padEnd(9)} ${p.state === "draft" && !p.date ? `(${p.plan})` : ` ${p.plan} `}  ${p.name}${p.off ? "  — to take off the queue" : ""}${bad.length ? `  — ${bad.join("; ")}` : ""}`);
+        }
+      }
+      return true;
+    }
+    case "texts": {
+      if (!arg) fail(`<file> is required\n\n${HELP.site}`, 2);
+      const t = JSON.parse(readFileSync(arg!, "utf8"));
+      for (const { n, ...texts } of t.posts) {
+        await putTexts(cfg, t.slug, n, texts);
+        console.log(`  ${t.slug} ${nn(n)}: ${Object.keys(texts).join(", ")}`);
+      }
+      return true;
+    }
+    case "queue": {
+      const root = postsRoot();
+      const cache = siteCacheDir();
+      const exec = (cmd: string, args: string[]) => void execFileSync(cmd, args, { stdio: ["ignore", "ignore", "inherit"] });
+      const ok = await runQueue({
+        root,
+        cache,
+        exec,
+        series: async () => (await allSeries(cfg)).series,
+        settle: (slug, n, to) => settlePost(cfg, slug, n, to),
+        bucket: () => listBucketPosts(bucketClient(loadS3()), bucketPrefix(), log),
+        render: (id, out) => {
+          const o = openOmaraw();
+          omarawPreflight(o);
+          if (existsSync(out)) unlinkSync(out);
+          const a = o.apply({ photo: id, ops: [{ op: "engine.exportJpeg", args: [out, 2400, 92] }] });
+          if (!existsSync(out) || (Array.isArray(a.results) && a.results.some((r: any) => r?.ok === false))) throw new Error(`frame ${id}: OmaRAW made no render`);
+        },
+        upload: cmdUpload,
+        approve: cmdApprove,
+        schedule: (dir, date) => cmdSchedule(dir, date, undefined),
+        unschedule: cmdUnschedule,
+        pull: cmdPull,
+        out: (l) => console.log(l),
+      });
+      const { list, covers } = publishedHere(root, cache, exec);
+      await pushPublished(cfg, list, covers);
+      return ok;
+    }
     case "deploy": {
-      // the server is three files and node itself: copy them to fermi and restart the container
+      // the server is four files and node itself: copy them to fermi and restart the container
       const host = process.env.ZERNO_SITE_SSH || "mrbzzz@100.96.179.125";
       const port = process.env.ZERNO_SITE_SSH_PORT || "49222";
       const here = dirname(fileURLToPath(import.meta.url));
       execFileSync("pnpm", ["site:build"], { stdio: ["ignore", "ignore", "inherit"], cwd: join(here, "..") });
-      const files = ["server.ts", "store.ts", "edit.ts"].map((f) => join(here, "site", f));
+      const files = ["server.ts", "store.ts", "edit.ts", "compose.ts"].map((f) => join(here, "site", f));
       execFileSync("rsync", ["-a", "-e", `ssh -p ${port}`, ...files, `${host}:/srv/zerno-site/app/`], { stdio: "inherit" });
       execFileSync("rsync", ["-a", "--delete", "-e", `ssh -p ${port}`, join(here, "../site/dist/"), `${host}:/srv/zerno-site/app/dist/`], { stdio: "inherit" });
       execFileSync("ssh", ["-p", port, host, "docker restart $(docker ps -q --filter name=zerno-site) >/dev/null"], { stdio: "inherit" });
@@ -745,7 +810,7 @@ async function cmdSite(sub: string | undefined, arg: string | undefined, rest: s
       fail(`the site does not answer ${cfg.url}/healthz after the restart`);
     }
     default:
-      fail(`zerno site push|pull|list|rm|deploy\n\n${HELP.site}`, 2);
+      fail(`zerno site push|pull|apply|series|texts|queue|list|rm|deploy\n\n${HELP.site}`, 2);
   }
   return false;
 }

@@ -3,6 +3,7 @@
 // selection: a frame picked in one selection is picked everywhere it shows.
 
 import { DatabaseSync } from "node:sqlite";
+import { cleanTag, firstDay, isDate, planDates, POST_FRAMES, problems, type PostFrame, type PostState, type Published, type Series, type SeriesPost } from "./compose.ts";
 import { checkEdit, describe, normalize, NO_EDIT, type Base, type Edit } from "./edit.ts";
 
 export { checkEdit, NO_EDIT, type Edit };
@@ -87,6 +88,45 @@ export interface Decision {
   source: string;
 }
 
+/** A series as the agent drafts it: frames are catalog ids, in order. */
+export interface SeriesIn {
+  slug: string;
+  title: string;
+  idea: string;
+  pool: string[];
+  posts: { name: string; caption: string; place: string; tags: string[]; frames: number[] }[];
+}
+
+export interface PostChange {
+  name?: string;
+  caption?: string;
+  place?: string;
+  tags?: string[];
+  /** the same frames in a new order */
+  frames?: number[];
+  date?: string | null;
+}
+
+/** A write the state of the post does not allow; the server answers 409. */
+export class Refused extends Error {
+  readonly code = 409;
+}
+
+interface PostRow {
+  n: number;
+  rev: number;
+  name: string;
+  caption: string;
+  place: string;
+  tags: string[];
+  frames: number[];
+  state: PostState;
+  date: string | null;
+  off: number;
+  dir: string | null;
+  permalink: string | null;
+}
+
 export const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 export interface TrackPoint {
@@ -143,6 +183,12 @@ export class Store {
       CREATE TABLE IF NOT EXISTS track (tst INTEGER PRIMARY KEY, lat REAL NOT NULL, lon REAL NOT NULL, acc REAL, alt REAL, got TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS steps (id INTEGER NOT NULL, n INTEGER NOT NULL, label TEXT NOT NULL, edit TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (id, n));
       CREATE TABLE IF NOT EXISTS versions (id INTEGER NOT NULL, rv TEXT NOT NULL, edit TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (id, rv));
+      CREATE TABLE IF NOT EXISTS series (slug TEXT PRIMARY KEY, title TEXT NOT NULL, idea TEXT NOT NULL, pool TEXT NOT NULL, created TEXT NOT NULL, touched TEXT);
+      CREATE TABLE IF NOT EXISTS posts (
+        series TEXT NOT NULL REFERENCES series(slug) ON DELETE CASCADE, n INTEGER NOT NULL, rev INTEGER NOT NULL, name TEXT NOT NULL, caption TEXT NOT NULL,
+        place TEXT NOT NULL, tags TEXT NOT NULL, frames TEXT NOT NULL, state TEXT NOT NULL, date TEXT, off INTEGER NOT NULL DEFAULT 0,
+        dir TEXT, permalink TEXT, PRIMARY KEY (series, n));
+      CREATE TABLE IF NOT EXISTS published (number TEXT PRIMARY KEY, title TEXT NOT NULL, date TEXT NOT NULL, permalink TEXT);
     `);
     const cols = (this.db.prepare("PRAGMA table_info(frames)").all() as { name: string }[]).map((c) => c.name);
     if (!cols.includes("start")) this.db.exec("ALTER TABLE frames ADD COLUMN start TEXT");
@@ -253,6 +299,9 @@ export class Store {
     const text = (typeof label === "string" && label.trim() ? label.trim().slice(0, 120) : describe(was, e));
     this.db.exec("BEGIN");
     try {
+      // an approval was given to the frame as it looked: a new edit takes it back
+      for (const p of this.db.prepare("SELECT series, n, frames FROM posts WHERE state = 'approved'").all() as { series: string; n: number; frames: string }[])
+        if (JSON.parse(p.frames).includes(id)) this.db.prepare("UPDATE posts SET state = 'draft', rev = rev + 1 WHERE series = ? AND n = ?").run(p.series, p.n);
       // going back to a version already rendered needs no new render
       const v = this.db.prepare("SELECT rv FROM versions WHERE id = ? AND edit = ? ORDER BY at DESC LIMIT 1").get(id, JSON.stringify(e)) as { rv: string } | undefined;
       this.db.prepare("INSERT OR REPLACE INTO edits (id, edit, at, state, applied_at) VALUES (?, ?, ?, ?, ?)").run(id, JSON.stringify(e), now, v ? "applied" : "pending", v ? now : null);
@@ -317,5 +366,210 @@ export class Store {
   /** Decisions the photographer made on the site, for the agent's mirror on einstein. */
   decisions(): Decision[] {
     return this.db.prepare("SELECT id, flag, stars, at, source FROM decisions WHERE source = 'site' ORDER BY id").all() as unknown as Decision[];
+  }
+
+  // --- series and their posts ---
+
+  private tx<T>(work: () => T): T {
+    this.db.exec("BEGIN");
+    try {
+      const r = work();
+      this.db.exec("COMMIT");
+      return r;
+    } catch (e) {
+      this.db.exec("ROLLBACK");
+      throw e;
+    }
+  }
+
+  private postRow(slug: string, n: number): PostRow {
+    const r = this.db.prepare("SELECT * FROM posts WHERE series = ? AND n = ?").get(slug, n) as any;
+    if (!r) throw Object.assign(new Error(`no post ${n} in ${slug}`), { code: 404 });
+    return { ...r, tags: JSON.parse(r.tags), frames: JSON.parse(r.frames) };
+  }
+
+  private writeRow(slug: string, r: PostRow): void {
+    this.db
+      .prepare("UPDATE posts SET rev = ?, name = ?, caption = ?, place = ?, tags = ?, frames = ?, state = ?, date = ?, off = ?, dir = ?, permalink = ? WHERE series = ? AND n = ?")
+      .run(r.rev, r.name, r.caption, r.place, JSON.stringify(r.tags), JSON.stringify(r.frames), r.state, r.date, r.off, r.dir, r.permalink, slug, r.n);
+  }
+
+  /** What lies in the bucket is not changed from here: such a post is taken off the queue first. */
+  private open(slug: string, n: number): PostRow {
+    const r = this.postRow(slug, n);
+    if (r.state === "queued") throw new Refused(`post ${n} is in the queue: take it off first`);
+    if (r.state === "published") throw new Refused(`post ${n} is published`);
+    return r;
+  }
+
+  /** The agent's draft. It never lands over a series the photographer has already worked on. */
+  putSeries(s: SeriesIn, now: string): void {
+    if (!SLUG.test(s.slug)) throw new Error(`slug "${s.slug}": only a-z, 0-9 and hyphens`);
+    const seen = new Map<number, string>();
+    for (const o of this.db.prepare("SELECT series, n, frames FROM posts WHERE series <> ?").all(s.slug) as { series: string; n: number; frames: string }[])
+      for (const id of JSON.parse(o.frames)) seen.set(id, `${o.series} ${o.n}`);
+    s.posts.forEach((p, i) => {
+      if (p.frames.length !== POST_FRAMES) throw new Error(`post ${i + 1}: ${p.frames.length} frames, a post has ${POST_FRAMES}`);
+      for (const id of p.frames) {
+        if (seen.has(id)) throw new Error(`post ${i + 1}: frame ${id} is already in ${seen.get(id)}`);
+        if (!this.db.prepare("SELECT 1 FROM frames WHERE id = ? LIMIT 1").get(id)) throw new Error(`post ${i + 1}: frame ${id} is in no selection`);
+        seen.set(id, `post ${i + 1}`);
+      }
+    });
+    const old = this.db.prepare("SELECT created, touched FROM series WHERE slug = ?").get(s.slug) as { created: string; touched: string | null } | undefined;
+    if (old?.touched) throw new Refused(`${s.slug}: the photographer has worked on it since ${old.touched}; change single fields instead`);
+    this.tx(() => {
+      this.db.prepare("DELETE FROM posts WHERE series = ?").run(s.slug);
+      this.db.prepare("INSERT OR REPLACE INTO series (slug, title, idea, pool, created, touched) VALUES (?, ?, ?, ?, ?, NULL)").run(s.slug, s.title, s.idea, JSON.stringify(s.pool), old?.created ?? now);
+      const ins = this.db.prepare("INSERT INTO posts (series, n, rev, name, caption, place, tags, frames, state) VALUES (?, ?, 1, ?, ?, ?, ?, ?, 'draft')");
+      s.posts.forEach((p, i) => ins.run(s.slug, i + 1, p.name, p.caption, p.place, JSON.stringify(p.tags), JSON.stringify(p.frames)));
+    });
+  }
+
+  allSeries(at: Date): Series[] {
+    const frame = this.db.prepare(
+      `SELECT f.id, f.file, f.captured, f.place, f.v, r.rv, e.state AS edit_state FROM frames f
+       LEFT JOIN renders r ON r.id = f.id LEFT JOIN edits e ON e.id = f.id WHERE f.id = ? LIMIT 1`,
+    );
+    const taken = this.published().map((p) => p.date);
+    const list = this.db.prepare("SELECT slug, title, idea, pool FROM series ORDER BY created, slug").all() as { slug: string; title: string; idea: string; pool: string }[];
+    const rows = list.map((s) => (this.db.prepare("SELECT n FROM posts WHERE series = ? ORDER BY n").all(s.slug) as { n: number }[]).map((p) => this.postRow(s.slug, p.n)));
+    // one post a day over all series together
+    const plan = planDates(rows.flat(), taken, at);
+    let k = 0;
+    return list.map((s, i) => ({
+      ...s,
+      pool: JSON.parse(s.pool),
+      posts: rows[i].map((r): SeriesPost => ({
+        n: r.n, rev: r.rev, name: r.name, caption: r.caption, place: r.place, tags: r.tags, state: r.state, date: r.date, dir: r.dir, permalink: r.permalink,
+        off: r.off === 1,
+        plan: plan[k++],
+        frames: r.frames.map((id) => (frame.get(id) ?? { id, file: "", captured: "", place: "", v: "", rv: null, edit_state: null }) as unknown as PostFrame),
+      })),
+    }));
+  }
+
+  oneSeries(slug: string, at: Date): Series {
+    const s = this.allSeries(at).find((x) => x.slug === slug);
+    if (!s) throw Object.assign(new Error(`no series ${slug}`), { code: 404 });
+    return s;
+  }
+
+  private touch(slug: string, now: string): void {
+    this.db.prepare("UPDATE series SET touched = ? WHERE slug = ?").run(now, slug);
+  }
+
+  /** Texts, tags, the date or the order inside one post. Any real change takes an approval back. */
+  changePost(slug: string, n: number, c: PostChange, now: string, by: "photographer" | "agent" = "photographer"): void {
+    const r = this.open(slug, n);
+    const was = JSON.stringify(r);
+    for (const k of ["name", "caption", "place"] as const)
+      if (c[k] !== undefined) {
+        if (typeof c[k] !== "string" || c[k].length > 2200) throw new Error(`${k} is a text of at most 2200 characters`);
+        r[k] = k === "caption" ? c[k] : c[k].replace(/\s+/g, " ");
+      }
+    if (c.tags !== undefined) {
+      if (!Array.isArray(c.tags) || c.tags.some((t) => typeof t !== "string")) throw new Error("tags are a list of words");
+      r.tags = [...new Set(c.tags.map(cleanTag).filter((t): t is string => t !== null))];
+    }
+    if (c.frames !== undefined) {
+      const same = Array.isArray(c.frames) && [...c.frames].sort((a, b) => a - b).join() === [...r.frames].sort((a, b) => a - b).join();
+      if (!same) throw new Refused("the frames of this post have changed meanwhile: look at it again");
+      r.frames = c.frames;
+    }
+    if (c.date !== undefined) {
+      if (c.date !== null && !isDate(c.date)) throw new Error("date is YYYY-MM-DD");
+      r.date = c.date;
+    }
+    if (JSON.stringify(r) === was) return;
+    r.state = "draft";
+    r.rev++;
+    this.tx(() => {
+      this.writeRow(slug, r);
+      if (by === "photographer") this.touch(slug, now);
+    });
+  }
+
+  /** Two frames of the series trade places, across posts too, so every post keeps its ten. */
+  swapFrames(slug: string, a: { n: number; id: number }, b: { n: number; id: number }, now: string): void {
+    const pa = this.open(slug, a.n);
+    const pb = a.n === b.n ? pa : this.open(slug, b.n);
+    const i = pa.frames.indexOf(a.id), j = pb.frames.indexOf(b.id);
+    if (i < 0 || j < 0) throw new Refused("the frames have moved meanwhile: look at the posts again");
+    pa.frames[i] = b.id;
+    pb.frames[j] = a.id;
+    this.tx(() => {
+      for (const p of new Set([pa, pb])) this.writeRow(slug, { ...p, state: "draft", rev: p.rev + 1 });
+      this.touch(slug, now);
+    });
+  }
+
+  /** The post at `from` goes to `to`. The day and the folder stay with the place, the rest moves. */
+  movePost(slug: string, from: number, to: number, now: string): void {
+    const all = this.oneSeries(slug, new Date(now)).posts.map((p) => this.postRow(slug, p.n));
+    if (![from, to].every((n) => all.some((p) => p.n === n))) throw new Error(`posts are 1 to ${all.length}`);
+    if (from === to) return;
+    const order = [...all];
+    const [x] = order.splice(from - 1, 1);
+    order.splice(to - 1, 0, x);
+    this.tx(() => {
+      all.forEach((slot, i) => {
+        const p = order[i];
+        if (p === slot) return;
+        this.open(slug, slot.n);
+        this.writeRow(slug, { ...p, n: slot.n, rev: slot.rev + 1, date: slot.date, dir: slot.dir, state: "draft" });
+      });
+      this.touch(slug, now);
+    });
+  }
+
+  /** The photographer's word: this revision, on this day. */
+  approve(slug: string, n: number, rev: number, date: string, at: Date): void {
+    const s = this.oneSeries(slug, at);
+    const r = this.open(slug, n);
+    const p = s.posts.find((x) => x.n === n)!;
+    if (r.rev !== rev) throw new Refused("the post has changed meanwhile: look at it again");
+    const bad = problems(s.title, p);
+    if (bad.length) throw new Refused(bad.join("; "));
+    if (!isDate(date)) throw new Error("date is YYYY-MM-DD");
+    if (date < firstDay(at)) throw new Refused(`${date} is over: choose another day`);
+    const holds = this.db.prepare("SELECT series, n FROM posts WHERE date = ? AND state <> 'draft' AND NOT (series = ? AND n = ?)").get(date, slug, n) as { series: string; n: number } | undefined;
+    if (holds || this.published().some((x) => x.date === date)) throw new Refused(`${date} is taken${holds ? ` by post ${holds.n} of ${holds.series}` : ""}: one post a day`);
+    this.tx(() => {
+      this.writeRow(slug, { ...r, state: "approved", date });
+      this.touch(slug, at.toISOString());
+    });
+  }
+
+  unapprove(slug: string, n: number): void {
+    const r = this.open(slug, n);
+    if (r.state === "approved") this.writeRow(slug, { ...r, state: "draft", rev: r.rev + 1 });
+  }
+
+  /** The photographer asks to take a queued post off, or changes their mind before the agent did it. */
+  askOff(slug: string, n: number, off: boolean): void {
+    const r = this.postRow(slug, n);
+    if (r.state !== "queued") throw new Refused(`post ${n} is not in the queue`);
+    this.writeRow(slug, { ...r, off: off ? 1 : 0 });
+  }
+
+  /** What the agent did with a post: put the approved revision into the queue, took it off, or saw it published. */
+  settle(slug: string, n: number, to: { state: "queued" | "draft" | "published"; rev?: number; dir?: string; permalink?: string | null }): void {
+    const r = this.postRow(slug, n);
+    if (to.state === "queued" && r.state !== "queued" && (r.state !== "approved" || r.rev !== to.rev)) throw new Refused(`post ${n} is not approved as it was read`);
+    if (to.state !== "queued" && r.state !== "queued" && r.state !== to.state) throw new Refused(`post ${n} is ${r.state}`);
+    this.writeRow(slug, { ...r, state: to.state, off: 0, rev: to.state === "draft" ? r.rev + 1 : r.rev, dir: to.dir ?? r.dir, permalink: to.permalink ?? r.permalink });
+  }
+
+  putPublished(list: Published[]): void {
+    this.tx(() => {
+      const ins = this.db.prepare("INSERT OR REPLACE INTO published (number, title, date, permalink) VALUES (?, ?, ?, ?)");
+      for (const p of list) ins.run(p.number, p.title, p.date, p.permalink);
+    });
+  }
+
+  /** Newest first. */
+  published(): Published[] {
+    return this.db.prepare("SELECT number, title, date, permalink FROM published ORDER BY date DESC, number DESC").all() as unknown as Published[];
   }
 }

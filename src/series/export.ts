@@ -11,7 +11,7 @@ export function fitQuality(sizeAt: (quality: number) => number): number {
 }
 
 /** Resizes and centre-trims the master to FRAME; returns the quality taken. */
-export function exportFinal(deps: SeriesDeps, master: string, out: string): number {
+export function exportFinal(deps: Pick<SeriesDeps, "exec">, master: string, out: string): number {
   const size = `${FRAME.width}x${FRAME.height}`;
   return fitQuality((q) => {
     deps.exec("magick", [master, "-resize", `${size}^`, "-gravity", "center", "-extent", size, "-quality", String(q), out]);
