@@ -4,6 +4,15 @@ Newest first. Written by `/journal` (`.claude/skills/journal/SKILL.md`); times a
 
 ## 2026-12-22
 
+### 07:20 UTC — the plan for the site settled, handed over to a fresh session
+
+**What done:** The photographer answered the two open questions of `docs/plans/site-ui-and-colour.md`; the answers are in the plan (steps C1 and C4) and nothing in it waits for a decision now. No code changed since the entry below.
+**Frames:** 4 edits wait for `site apply`: #368, #1768 (`two-wheels`), #1977 (`night-walk`), #928 (`black-coffee`); the photographer is still going through the street selections, so carry them when told «перенеси правки».
+**Posts:** unchanged: `033` … `037` queued for 2026-12-22 … 26 at 16:20 Asia/Bangkok, 033 not out yet; «Beware Bike» 3 drafts on the site.
+**Photographer's decisions:** the three posts of «Beware Bike» get their own times on one day, «что-нибудь утром, в обед и вечером», set by the photographer in the calendar; the list of frames on the phone is a toggle: on, choose a frame, off — «надо подумать, как не переусложнить».
+**Next:** after 16:20 Bangkok (09:20 UTC) run `pnpm zerno site queue` and give the photographer the link of post 033. Then the plan: C1 first when the photographer wants «Beware Bike» out soon (several posts a day here, in `~/dotfiles/tools/photo-post` and on dirac, and the calendar with the taken days), otherwise step A, the canvas redrawn from the live site; new screens wait for the photographer's yes on the canvas.
+**Commit:** `aeee104`, `self`.
+
 ### 07:16 UTC — a post goes out at its own time, the street selections are up, the photographer's feedback on the site became a plan
 
 **What done:** The photographer sets the day and the Bangkok time of a post on the site and approves both; the timer on dirac now looks at the queue every ten minutes and publishes a post once its time has come (before: once a day at 16:20, blind to the hour), a failed one again after an hour. Deployed the site with this and with picks and rejects per selection (`9e4ab4d`, open in the entry below). All seven street selections are uploaded, no refusals. The canvas got the day and the time and a few departures of the built screens. The photographer then went through the site on a 2560 px display and gave ten points of feedback; they are worked out in `docs/plans/site-ui-and-colour.md`. Measured for it: the weak Highlights, Shadows, Whites are our own scale in `src/site/edit.ts`, not the JPEG: in OmaRAW itself Shadows +100 lifts the dark half of #1977 by 3 levels of 255.
