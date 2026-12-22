@@ -26,10 +26,10 @@ Complexity: medium. The calendar (C1), the large display (C2), the grid (C3), th
 Complexity: medium — the rule «one post a day» sits in two repositories.
 
 - Now: the date is the browser's own field, it shows nothing about other posts; a second post on a day is refused.
-- Wanted: the whole «Beware Bike» on one day, the same day and time typed into each post; in the calendar the days that already have posts are marked, with what stands there.
-- Calendar: a component of our own (`site/src/ui/Calendar.svelte`) in place of `<input type="date">`: a month, a dot or a small cover on a day with a post, the state by colour (draft with a date, approved, queued, published), the posts of the chosen day listed under it with their times. Data is already on the page: `pub.series` and `pub.published` (`site/src/lib/posts.svelte.ts`).
+- Wanted: the whole «Beware Bike» on one day, each post at its own time — morning, midday, evening — set in the calendar; in the calendar the days that already have posts are marked, with what stands there.
+- Calendar: a component of our own (`site/src/ui/Calendar.svelte`) in place of `<input type="date">`: a month, a dot or a small cover on a day with a post, the state by colour (draft with a date, approved, queued, published), the posts of the chosen day listed under it with their times, and the time of this post set in the same place. Data is already on the page: `pub.series` and `pub.published` (`site/src/lib/posts.svelte.ts`).
 - Lift the limit: `approve()` in `src/site/store.ts` (the «taken» refusal), the clash check in `src/site/queue.ts`, and the «a day takes one post» guard in `dueEntries()` in `src/schedule.ts` here and in `~/dotfiles/tools/photo-post/src/schedule.ts`, with their tests; dirac gets it by `git pull` in `~/dotfiles` (record it in `pool/machines/dirac.md`). A day that is shared is said in words beside the Approve button, not refused.
-- One run of the timer publishes one post, every ten minutes: three posts at 16:20 go out at 16:20, 16:30 and 16:40, in the order of the series. Ties are broken by the folder number, which follows the order they are queued in. Show the real times in the queue.
+- One run of the timer publishes one post, every ten minutes: posts given the same time, say three at 16:20, go out at 16:20, 16:30 and 16:40, in the order of the series. Ties are broken by the folder number, which follows the order they are queued in. Show the real times in the queue.
 - `planDates()` keeps giving a free day to a post nobody dated.
 
 ### C2. The large display (Apple Cinema Display, about 2560 px wide)
@@ -51,7 +51,7 @@ Complexity: high — two screens become one, on two layouts.
 - Now: a click opens `Viewer.svelte` (reject, stars, Edit, pick), and only from there the editor. The photographer either rejects at once or edits first and decides at the end: «этот экран не нужен и тут нужен экран сразу редактирования».
 - The editor (`site/src/Editor.svelte`) is the frame's screen: reject, stars and pick live in it, always in sight on the desktop, in the bar over the tools on the phone. Keys P, X, U, 0–5, ← → keep working there; E and the viewer's route go away, old links `?f=<id>` open the editor.
 - Moving to another frame saves the edit in hand first. A look without the tools stays: a key (and a tap on the picture on the phone) hides everything but the frame; before/after and Versions stay reachable.
-- Filmstrip: on the desktop a row of thumbnails under the picture, the current one centred, marks for picked, rejected, edited, following the filter of the grid. On the phone a button opens a sheet with the thumbnails of the selection; the swipe stays.
+- Filmstrip: on the desktop a row of thumbnails under the picture, the current one centred, marks for picked, rejected, edited, following the filter of the grid. On the phone one button toggles a thin row of thumbnails: on, a tap on a frame goes there and closes the row, the button closes it too; nothing else to learn, and it takes no room while it is off. The swipe stays.
 - Decisions are per selection (`flags` in `src/site/store.ts`): the editor needs the slug, as the viewer has it.
 - Keep only the neighbours' pictures and one WebGL engine alive while walking; measure memory and requests over 40 frames (the trap of the looping effect: `docs/pipeline.md`).
 
@@ -93,7 +93,7 @@ Complexity: high. A curve for the whole tone, then R, G, B; plus the slider «Sa
 
 Complexity: medium. `primaries` in OmaRAW: `red_hue`, `red_purity`, `green_*`, `blue_*`, `achromatic_tint_hue`, `achromatic_tint_purity`. Hue and Saturation of the three primaries map one to one. «Shadows (Tint)» does not: the achromatic tint moves all greys, not the shadows only — look at `omarawgrade` or `colorbalancergb` for the shadows. Process versions have no meaning here and are left out.
 
-## Questions for the photographer
+## Answered by the photographer (2026-12-22)
 
-- The filmstrip on the phone: a sheet over the picture, or a thin row that slides out over the tools? Draw both on the canvas.
-- With three posts at one time: 16:20, 16:30, 16:40 is what the timer gives. Is ten minutes between them fine?
+- Times on a shared day: the photographer sets a different time for each post in the calendar, «что-нибудь утром, в обед и вечером». The ten minutes between posts of one and the same time are only the fallback.
+- The list of frames on the phone: a toggle — switch it on, choose a frame, it goes away. «Тут надо подумать, как не переусложнить.»
