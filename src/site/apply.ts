@@ -119,7 +119,8 @@ export function plan(e: Edit, s: Start, out: string, edge: number, looks: Record
   if (e.clarity !== 0) set("bilat", "detail", v.clarity);
   if (e.dehaze !== 0) set("hazeremoval", "strength", v.dehaze);
   if (e.vibrance !== 0) set("colorbalancergb", "vibrance", v.vibrance);
-  if (e.saturation !== 0 || legacy) set("colorbalancergb", "chroma_global", v.chroma);
+  if ((e.saturation !== 0 && e.scale !== 3) || legacy) set("colorbalancergb", "chroma_global", v.chroma);
+  if (v.saturation !== 0) set("colorbalancergb", "saturation_global", v.saturation);
   if (v.primaries) (["red", "green", "blue"] as const).forEach((c, i) => (set("primaries", `${c}_hue`, v.primaries![i][0]), set("primaries", `${c}_purity`, v.primaries![i][1])));
   if (v.mixer) {
     if (!s.mixer) throw new Error("the start's colour equalizer is not read yet");

@@ -1,6 +1,7 @@
 <script lang="ts">
   // SelectionCard: a selection in the library. Three frames, the title, the counts and a bar
   // of how much is decided: green picked, red rejected.
+  import { stageNote, stageOf } from "../lib/stage";
   import type { Summary } from "../lib/types";
   let { s, covers = [], onclick }: { s: Summary; covers?: string[]; onclick: () => void } = $props();
   const pct = (n: number) => (s.frames ? (n / s.frames) * 100 : 0);
@@ -11,7 +12,7 @@
     {#each [0, 1, 2] as i}<div class="m">{#if covers[i]}<img src={covers[i]} alt="" loading="lazy" />{/if}</div>{/each}
   </div>
   <div class="body">
-    <b>{s.title}</b>
+    <div class="top"><b>{s.title}</b><span class={["stage", stageOf(s)]}>{stageNote(s)}</span></div>
     <div class="meta">{s.frames} frames · {s.picked} picked · {s.rejected} rejected</div>
     {#if s.note}<div class="note">{s.note}</div>{/if}
     <div class="bar"><span class="p" style:width="{pct(s.picked)}%"></span><span class="r" style:width="{pct(s.rejected)}%"></span></div>
@@ -25,6 +26,8 @@
   .m:first-child { grid-row: 1 / 3; }
   .m img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .body { padding: 10px 12px 12px; }
+  .top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+  .stage { flex: none; font-size: 12px; color: var(--dim); } .stage.ready { color: var(--acc); } .stage.posts { color: var(--pick); } .stage.published { color: var(--group); }
   b { font-weight: 600; font-size: 15px; }
   .meta { color: var(--dim); font-size: 12px; margin-top: 2px; }
   .note { color: var(--dim); font-size: 12px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

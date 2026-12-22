@@ -325,3 +325,10 @@ One OmaRAW process at a time on einstein, whichever catalog: a second one answer
 - `engine.setCurveLinked [bool]`, then `engine.setCurve [channel 0–2, xs, ys, 2]` (2: monotone Hermite; 14 points are taken). Linked, the curve moves the luminance and leaves the colour. Its axis is scene light, about `(x · 0.373)^(1/3.34)`, not the display's tones: `omarawCurve()` in `src/site/edit.ts` carries the points over. OmaRAW has no slider for the saturation of the curve.
 - `engine.importCreativeProfile [path]` wants some photo named in the call, though it changes nothing in it; the `.cube` lands in the profile library shared by every catalog, as `<file name>--<hash>.cube`. About 1.3 s each.
 - A trial in `~/.cache/zerno/sandbox` leaves its edits there: delete the copy's `catalog.db` after it, or later base copies are rendered from the trial.
+
+Colour and light, measured on 2026-12-23 (#3370 by day, #3232 by night; mean change of 255 levels at the end of a slider):
+
+- OmaRAW's own «Saturation» is `colorbalancergb.saturation_global` (−1 is grey exactly); «Chroma» is `chroma_global`, a finer control. The site moved half of Chroma until edits of `scale: 3`.
+- `vibrance` ±1 and `hazeremoval.strength` ±1 are strong (colour ×2.7; −62 levels in the midtones). What looked weak was the preview.
+- `shadhi.shadows` +100 lifts the darks by 70–80 levels, about twice the nine zones of `toneequal`, with halos; `shadhi.highlights` touches only what is nearly white. The site stays with the zones, now up to their limit of 2 EV.
+- One export takes about 8 s whatever its size: plan calibration renders accordingly.

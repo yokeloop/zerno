@@ -5,7 +5,8 @@
   // bottom, the desktop a sidebar; the frame and the editor open over both. History works
   // with the phone's back gesture.
   import { onMount, untrack } from "svelte";
-  import { get, net, selection, selections } from "./lib/api.svelte";
+  import { finish, get, net, selection, selections } from "./lib/api.svelte";
+  import { byStage } from "./lib/stage";
   import Splash from "./lib/Splash.svelte";
   import type { AgentStatus, Frame, Summary } from "./lib/types";
   import Agent from "./Agent.svelte";
@@ -75,6 +76,11 @@
     } catch (e) {
       if (mine === selReq) error = (e as Error).message;
     }
+  }
+
+  async function setDone(done: boolean) {
+    const got = sel && (await finish(sel.summary.slug, done));
+    if (got && sel) (Object.assign(sel.summary, got), loadList());
   }
 
   // The loads read state they also write (sel, list, status): untracked, or every answer
@@ -171,7 +177,7 @@
       </div>
     {:else if screen === "selection"}
       {#if sel}
-        <Grid {sel} {shown} bind:filter open={(f) => go(`/s/${slug}?f=${f.id}`)} home={() => go("/")} />
+        <Grid {sel} {shown} bind:filter open={(f) => go(`/s/${slug}?f=${f.id}`)} home={() => go("/")} finish={setDone} />
       {:else}
         <TopBar title="…" back={() => go("/")} />
         <div class="skeleton">{#each Array(18) as _}<div></div>{/each}</div>
@@ -204,11 +210,14 @@
       {/if}
       <main class="lib">
         {#if list.length}
-          <div class="sels">
-            {#each list as s (s.slug)}
-              <SelectionCard {s} covers={(s.covers ?? []).map((c) => `/img/${c.id}-s.jpg?v=${c.v}`)} onclick={() => go(`/s/${s.slug}`)} />
-            {/each}
-          </div>
+          {#each byStage(list) as g (g.key)}
+            <h2>{g.label} <span>{g.list.length}</span></h2>
+            <div class="sels">
+              {#each g.list as s (s.slug)}
+                <SelectionCard {s} covers={(s.covers ?? []).map((c) => `/img/${c.id}-s.jpg?v=${c.v}`)} onclick={() => go(`/s/${s.slug}`)} />
+              {/each}
+            </div>
+          {/each}
         {:else}
           <div class="fail">
             <div style="opacity: .45"><Mark size={72} /></div>
@@ -240,6 +249,7 @@
   .content { flex: 1; min-width: 0; }
   .wide .content { overflow: auto; }
   .lib { padding: 4px 12px 24px; }
+  h2 { font-size: 15px; font-weight: 600; margin: 22px 2px 10px; } h2:first-child { margin-top: 4px; } h2 span { color: var(--dim); font-weight: 400; margin-left: 4px; }
   .sels { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
   @media (min-width: 900px) { .lib { padding: 16px 24px 24px; } .sels { grid-template-columns: repeat(auto-fill, minmax(clamp(280px, 18vw, 420px), 1fr)); gap: 16px; } }
   .strip { display: flex; align-items: center; gap: 10px; margin: 0 12px 12px; padding: 10px 12px; border-radius: 12px; background: var(--panel); border: 0; width: calc(100% - 24px); text-align: left; font-size: 13px; }

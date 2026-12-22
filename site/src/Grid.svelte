@@ -3,10 +3,12 @@
   // rejected ones are dimmed, an amber dot is an edit (a ring while the agent renders it).
   import Pic from "./lib/Pic.svelte";
   import type { Frame, Summary } from "./lib/types";
+  import { stageNote, stageOf } from "./lib/stage";
+  import Button from "./ui/Button.svelte";
   import Chip from "./ui/Chip.svelte";
   import TopBar from "./ui/TopBar.svelte";
 
-  let { sel, shown, filter = $bindable(), open, home }: { sel: { summary: Summary; frames: Frame[] }; shown: Frame[]; filter: string; open: (f: Frame) => void; home: () => void } = $props();
+  let { sel, shown, filter = $bindable(), open, home, finish }: { sel: { summary: Summary; frames: Frame[] }; shown: Frame[]; filter: string; open: (f: Frame) => void; home: () => void; finish: (done: boolean) => void } = $props();
 
   const counts = $derived({
     all: sel.frames.length,
@@ -17,6 +19,7 @@
     edited: sel.frames.filter((f) => f.edit !== null).length,
   });
   const FILTERS: [keyof typeof counts, string][] = [["all", "All"], ["open", "Unmarked"], ["pick", "Picked"], ["rej", "Rejected"], ["stars", "★ 1+"], ["edited", "Edited"]];
+  const stage = $derived(stageOf(sel.summary));
   // one run of frames in the agent's order; by place only when asked, a place then in one piece
   let grouped = $state(localStorage.getItem("grain-by-place") === "1");
   const places = $derived.by(() => {
@@ -28,7 +31,14 @@
   const day = (f: Frame) => new Date(f.captured.slice(0, 10)).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 </script>
 
-<TopBar title={sel.summary.title} sub={`${counts.all} frames · ${counts.pick} picked · ${counts.rej} rejected`} back={home} />
+<TopBar title={sel.summary.title} sub={`${counts.all} frames · ${counts.pick} picked · ${counts.rej} rejected`} back={home}>
+  {#snippet actions()}
+    {#if stage === "posts" || stage === "published"}<span class="state">{stageNote(sel.summary)}</span>
+    {:else if stage === "ready"}<Button small onclick={() => finish(false)} title="Open the selection again">✓ Finished</Button>
+    {:else}<Button small kind={counts.open === 0 ? "primary" : "secondary"} disabled={!counts.pick} onclick={() => finish(true)} title="Finished: the picked frames may become posts">Finish</Button>{/if}
+  {/snippet}
+</TopBar>
+{#if stage === "ready"}<div class="ready"><b>{counts.pick} picked frames are ready for posts.</b> Tell the agent to make them.{#if counts.open} {counts.open} are still unmarked and stay out.{/if}</div>{/if}
 <div class="chips">
   {#each FILTERS as [k, t] (k)}
     <Chip on={filter === k} onclick={() => (filter = k)}>{t} {counts[k]}</Chip>
@@ -61,6 +71,9 @@
 </main>
 
 <style>
+  .state { font-size: 13px; color: var(--pick); padding-right: 8px; white-space: nowrap; }
+  .ready { margin: 10px 12px 0; padding: 10px 14px; border: 1px solid var(--acc); border-radius: 10px; font-size: 13px; color: var(--dim); } .ready b { color: var(--fg); font-weight: 500; }
+  @media (min-width: 900px) { .ready { margin: 14px 24px 0; } }
   .chips { display: flex; gap: 6px; padding: 10px 12px 4px; overflow-x: auto; scrollbar-width: none; }
   .chips::-webkit-scrollbar { display: none; }
   .note { color: var(--dim); font-size: 13px; padding: 2px 14px 0; }

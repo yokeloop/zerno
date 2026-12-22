@@ -19,6 +19,13 @@ export async function get<T>(path: string): Promise<T> {
 export const selections = () => get<Summary[]>("/api/selections");
 export const selection = (slug: string) => get<{ summary: Summary; frames: Frame[] }>(`/api/selections/${slug}`);
 
+/** The selection is finished: the agent may take its picks for posts. False opens it again. */
+export async function finish(slug: string, done: boolean): Promise<Summary | null> {
+  const r = await fetch(`/api/selections/${slug}/done`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ done }) }).catch(() => null);
+  if (!r?.ok) return (net.error = "The site did not take it, try again"), null;
+  return r.json();
+}
+
 function put(job: Job) {
   let q = load();
   if (job.kind === "edit") {

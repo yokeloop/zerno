@@ -14,7 +14,7 @@ const fade = (b: number, w = 0.03): Curves => ({ m: [[0, b], [0.25, 0.25 + b * 0
 const punch = (k: number): Curves => ({ m: [[0, 0], [0.25, 0.25 - k], [0.75, 0.75 + k], [1, 1]] });
 
 type Row = [name: string, note: string, edit: Partial<Edit>];
-const group = (g: string, rows: Row[]): Preset[] => rows.map(([name, note, edit]) => ({ name, note, group: g, edit: { scale: 2, ...edit } }));
+const group = (g: string, rows: Row[]): Preset[] => rows.map(([name, note, edit]) => ({ name, note, group: g, edit: { scale: 3, ...edit } }));
 
 export const LIBRARY: Preset[] = [
   ...group("Street", [

@@ -5,7 +5,7 @@
 
 import { DatabaseSync } from "node:sqlite";
 import { cleanTag, firstDay, isDate, isTime, planDates, POST_FRAMES, problems, type PostFrame, type PostState, type Published, type Series, type SeriesPost } from "./compose.ts";
-import { checkEdit, describe, normalize, NO_EDIT, type Base, type Edit } from "./edit.ts";
+import { checkEdit, describe, normalize, NO_EDIT, styleKey, type Base, type Edit } from "./edit.ts";
 
 export { checkEdit, NO_EDIT, type Edit };
 
@@ -46,6 +46,8 @@ export interface FrameOut extends Omit<FrameIn, "flag" | "stars"> {
   edit: Edit | null;
   /** when the edit was saved, null when there is none */
   edited: string | null;
+  /** when a frame of this selection first wore the settings this one wears now */
+  since: string | null;
   /** "pending" until the agent carried the edit into the RAF */
   edit_state: "pending" | "applied" | null;
   /** version of the copies rendered from the RAF (<id>-r.jpg, <id>-rs.jpg), null when none */
@@ -78,6 +80,10 @@ export interface SelectionSummary {
   picked: number;
   rejected: number;
   decided: number;
+  /** when the photographer said the selection is finished and its picks may become posts */
+  done: string | null;
+  /** the posts made of its frames, by where they stand; null when there are none */
+  posts: { published: number; queued: number; draft: number } | null;
   /** up to three frames for the library's card */
   covers?: { id: number; v: string }[];
 }
@@ -203,6 +209,7 @@ export class Store {
     const cols = (this.db.prepare("PRAGMA table_info(frames)").all() as { name: string }[]).map((c) => c.name);
     if (!cols.includes("start")) this.db.exec("ALTER TABLE frames ADD COLUMN start TEXT");
     if (!(this.db.prepare("PRAGMA table_info(posts)").all() as { name: string }[]).some((c) => c.name === "time")) this.db.exec("ALTER TABLE posts ADD COLUMN time TEXT NOT NULL DEFAULT '16:20'");
+    if (!(this.db.prepare("PRAGMA table_info(selections)").all() as { name: string }[]).some((c) => c.name === "done")) this.db.exec("ALTER TABLE selections ADD COLUMN done TEXT");
     if (!cols.includes("shot")) this.db.exec("ALTER TABLE frames ADD COLUMN shot TEXT");
   }
 
@@ -225,8 +232,11 @@ export class Store {
     if (!SLUG.test(sel.slug)) throw new Error(`slug "${sel.slug}": only a-z, 0-9 and hyphens`);
     this.db.exec("BEGIN");
     try {
-      const old = this.db.prepare("SELECT created FROM selections WHERE slug = ?").get(sel.slug) as { created: string } | undefined;
-      this.db.prepare("INSERT OR REPLACE INTO selections (slug, title, note, created) VALUES (?, ?, ?, ?)").run(sel.slug, sel.title, sel.note, old?.created ?? now);
+      const old = this.db.prepare("SELECT created, done FROM selections WHERE slug = ?").get(sel.slug) as { created: string; done: string | null } | undefined;
+      // frames the photographer has not seen open a finished selection again
+      const had = new Set((this.db.prepare("SELECT id FROM frames WHERE sel = ?").all(sel.slug) as { id: number }[]).map((f) => f.id));
+      const done = sel.frames.every((f) => had.has(f.id)) ? (old?.done ?? null) : null;
+      this.db.prepare("INSERT OR REPLACE INTO selections (slug, title, note, created, done) VALUES (?, ?, ?, ?, ?)").run(sel.slug, sel.title, sel.note, old?.created ?? now, done);
       this.db.prepare("DELETE FROM frames WHERE sel = ?").run(sel.slug);
       const ins = this.db.prepare("INSERT INTO frames (sel, id, pos, captured, file, place, note, grp, w, h, v, start, shot) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
       const seed = this.db.prepare("INSERT OR IGNORE INTO decisions (id, flag, stars, at, source) VALUES (?, 0, ?, ?, 'catalog')");
@@ -251,7 +261,7 @@ export class Store {
   selections(): SelectionSummary[] {
     const list = this.db
       .prepare(
-        `SELECT s.slug, s.title, s.note, s.created, COUNT(f.id) AS frames,
+        `SELECT s.slug, s.title, s.note, s.created, s.done, COUNT(f.id) AS frames,
            COALESCE(SUM(g.flag = 1), 0) AS picked, COALESCE(SUM(g.flag = -1), 0) AS rejected,
            COALESCE(SUM(COALESCE(g.source, '') = 'site' OR (COALESCE(d.source, '') = 'site' AND d.stars > 0)), 0) AS decided
          FROM selections s LEFT JOIN frames f ON f.sel = s.slug LEFT JOIN decisions d ON d.id = f.id LEFT JOIN flags g ON g.sel = f.sel AND g.id = f.id
@@ -263,6 +273,17 @@ export class Store {
       `SELECT f.id, f.v FROM frames f LEFT JOIN decisions d ON d.id = f.id LEFT JOIN flags g ON g.sel = f.sel AND g.id = f.id WHERE f.sel = ? AND COALESCE(g.flag, 0) >= 0
        ORDER BY COALESCE(g.flag, 0) DESC, COALESCE(d.stars, 0) DESC, f.pos LIMIT 3`,
     );
+    // a post belongs to the selection most of its frames were picked in
+    const inSel = new Map<number, Set<string>>();
+    for (const f of this.db.prepare("SELECT f.sel, f.id FROM frames f JOIN flags g ON g.sel = f.sel AND g.id = f.id WHERE g.flag = 1").all() as { sel: string; id: number }[]) inSel.set(f.id, (inSel.get(f.id) ?? new Set()).add(f.sel));
+    for (const x of list) x.posts = null;
+    for (const p of this.db.prepare("SELECT frames, state FROM posts").all() as { frames: string; state: PostState }[]) {
+      const ids = JSON.parse(p.frames) as number[], votes = new Map<string, number>();
+      for (const id of ids) for (const s of inSel.get(id) ?? []) votes.set(s, (votes.get(s) ?? 0) + 1);
+      const best = [...votes].sort((a, b) => b[1] - a[1])[0];
+      const x = best && best[1] * 2 >= ids.length ? list.find((s) => s.slug === best[0]) : undefined;
+      if (x) (x.posts ??= { published: 0, queued: 0, draft: 0 })[p.state === "published" ? "published" : p.state === "queued" ? "queued" : "draft"]++;
+    }
     for (const x of list) x.covers = cov.all(x.slug) as unknown as { id: number; v: string }[];
     return list;
   }
@@ -280,8 +301,20 @@ export class Store {
          WHERE f.sel = ? ORDER BY f.pos`,
       )
       .all(slug) as any[];
-    const frames = rows.map((r) => ({ ...r, edit: r.edit ? normalize(JSON.parse(r.edit)) : null, edited: r.edited ?? null, edit_state: r.edit_state ?? null, rv: r.rv ?? null, start: r.start ? JSON.parse(r.start) : null, shot: r.shot ?? null })) as FrameOut[];
+    const first = new Map<string, string>();
+    for (const s of this.db.prepare("SELECT s.edit, s.at FROM steps s JOIN frames f ON f.id = s.id WHERE f.sel = ? ORDER BY s.at").all(slug) as { edit: string; at: string }[]) {
+      const k = styleKey(normalize(JSON.parse(s.edit)));
+      if (k && !first.has(k)) first.set(k, s.at);
+    }
+    const sinceOf = (e: Edit | null, at: string | null) => { const k = styleKey(e); return k ? (first.get(k) ?? at) : null; };
+    const frames = rows.map((r) => ({ ...r, edit: r.edit ? normalize(JSON.parse(r.edit)) : null, since: sinceOf(r.edit ? normalize(JSON.parse(r.edit)) : null, r.edited ?? null), edited: r.edited ?? null, edit_state: r.edit_state ?? null, rv: r.rv ?? null, start: r.start ? JSON.parse(r.start) : null, shot: r.shot ?? null })) as FrameOut[];
     return { summary, frames };
+  }
+
+  /** The photographer has finished the selection (or opens it again): the agent may take its picks for posts. */
+  finish(slug: string, done: boolean, now: string): SelectionSummary {
+    if (!Number(this.db.prepare("UPDATE selections SET done = ? WHERE slug = ?").run(done ? now : null, slug).changes)) throw new Error(`no selection ${slug}`);
+    return this.selections().find((s) => s.slug === slug)!;
   }
 
   /** The photographer's decision on one frame; only fields given change. The flag is set in selection `sel`, without one in every selection that shows the frame. */

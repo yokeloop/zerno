@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { buildSelection, checkRequest, pull, rotateArgs, sitePicks, type CatalogFrame } from "../src/site/client.ts";
 import { createSite } from "../src/site/server.ts";
-import { settingsOf, styles, withSettings } from "../src/site/edit.ts";
+import { families, settingsOf, styles, withSettings } from "../src/site/edit.ts";
 import { Store, type FrameIn } from "../src/site/store.ts";
 import { listPicks } from "../src/series/picks.ts";
 import type { SeriesDeps } from "../src/series/deps.ts";
@@ -432,24 +432,64 @@ test("apply: the mixer is laid over the start's own equalizer, the curve and the
   assert.throws(() => plan(normalize({ mixer: { red: [1, 0, 0] } }), { ...s, mixer: undefined }, "/x", 1), /not read yet/);
 });
 
-test("styles: every different set of settings worn in a selection, the last used first, geometry aside", () => {
+test("styles: every different set of settings worn in a selection, in the order they were made, geometry aside", () => {
   const look = { key: "film:Portra 400", amount: 100 };
   const crop = { l: 0, t: 0.1, r: 1, b: 0.9 };
-  const f = (id: number, edit: object | null, edited: string, flag = 0) => ({ id, flag, edited, edit: edit && { ...NO_EDIT, ...edit } });
+  const f = (id: number, edit: object | null, since: string, flag = 0) => ({ id, flag, since, edit: edit && { ...NO_EDIT, ...edit } });
   const list = [
-    f(1, { look, exposure: 0.2 }, "2026-12-22T10:00:00Z"),
-    f(2, { look, exposure: 0.2, crop, angle: 1 }, "2026-12-22T12:00:00Z"),
-    f(3, { look, exposure: 0.4 }, "2026-12-22T11:00:00Z"),
-    f(4, { crop }, "2026-12-22T13:00:00Z"),
-    f(5, { exposure: 1 }, "2026-12-22T14:00:00Z", -1),
+    f(1, { look, exposure: 0.4 }, "2026-12-22T11:00:00Z"),
+    f(2, { look, exposure: 0.2 }, "2026-12-22T12:00:00Z"),
+    f(3, { look, exposure: 0.2, crop, angle: 1 }, "2026-12-22T10:00:00Z"),
+    f(4, { crop }, "2026-12-22T09:00:00Z"),
+    f(5, { exposure: 1 }, "2026-12-22T08:00:00Z", -1),
     f(6, null, ""),
   ];
   const got = styles(list);
-  assert.deepEqual(got.map((s) => s.ids), [[2, 1], [3]], "a crop alone and a rejected frame give no style");
+  assert.deepEqual(got.map((s) => s.ids), [[2, 3], [1]], "a crop alone and a rejected frame give no style");
   assert.equal(got[0].edit.crop, null);
   const worn = withSettings({ ...NO_EDIT, crop, turn: 1 }, got[1].edit);
   assert.deepEqual([worn.crop, worn.turn, worn.exposure], [crop, 1, 0.4], "the frame keeps its geometry");
   assert.equal(JSON.stringify(settingsOf(worn)), got[1].key);
+});
+
+test("families: one or two controls of Light apart is a variant, dark to light; anything else is a style of its own", () => {
+  const look = { key: "film:Portra 400", amount: 100 };
+  const f = (id: number, edit: object) => ({ id, flag: 0, since: `2026-12-22T1${id}:00:00Z`, edit: { ...NO_EDIT, ...edit } });
+  const got = families(styles([
+    f(1, { look, contrast: 20 }), f(2, { look, contrast: 20, exposure: 0.5 }), f(3, { look, contrast: 10, exposure: -0.5 }),
+    f(4, { look, contrast: 20, grain: 10 }), f(5, { look, contrast: 5, exposure: 1, shadows: 20, scale: 3 }),
+  ]));
+  assert.deepEqual(got.map((x) => x.variants.map((s) => s.ids[0])), [[3, 1, 2], [4], [5]]);
+  const tried = [{ ...NO_EDIT, look, contrast: 20, exposure: 1 }, { ...NO_EDIT, exposure: 2 }];
+  assert.deepEqual(families(styles([f(1, { look, contrast: 20 })]), tried).map((x) => x.variants.map((v) => v.edit.exposure)), [[0, 1]], "what was tried stays beside its style and makes none of its own");
+});
+
+test("store: a finished selection says so until new frames come; its posts are counted by where they stand", () => {
+  const s = new Store(":memory:");
+  const sel = { slug: "coffee", title: "Coffee", note: "", frames: [frame(1), frame(2)] };
+  s.putSelection(sel, "2026-12-23T00:00:00Z");
+  assert.equal(s.finish("coffee", true, "2026-12-23T01:00:00Z").done, "2026-12-23T01:00:00Z");
+  s.putSelection(sel, "2026-12-23T02:00:00Z");
+  assert.ok(s.selections()[0].done, "the same frames pushed again leave it finished");
+  s.putSelection({ ...sel, frames: [...sel.frames, frame(3)] }, "2026-12-23T03:00:00Z");
+  assert.equal(s.selections()[0].done, null);
+  assert.equal(s.selections()[0].posts, null);
+  assert.throws(() => s.finish("nothing", true, "2026-12-23T01:00:00Z"), /no selection/);
+});
+
+test("edit: scale 3 is OmaRAW's own Saturation and full zones; older edits keep theirs", () => {
+  const b = { temp: 5000, tint: 0, contrast: 1.5, chroma: 0.1, vibrance: 0 };
+  const now = toOmaraw(checkEdit({ ...NO_EDIT, saturation: -100, shadows: 100, scale: 3 }), b);
+  assert.deepEqual([now.saturation, now.chroma], [-1, 0.1]);
+  assert.equal(now.zones[3], 2);
+  const old = toOmaraw(checkEdit({ ...NO_EDIT, saturation: -100 }), b);
+  assert.deepEqual([old.saturation, old.chroma], [0, -0.4]);
+  assert.equal(normalize({ exposure: 1, scale: 3 }).scale, undefined, "left out while it changes nothing");
+  // two sliders of neighbouring tones at full never turn the tones over by more than their EV
+  for (const k of ["whites", "highlights", "shadows", "blacks"] as const) for (const v of [-100, 100]) {
+    const z = toOmaraw(normalize({ [k]: v, scale: 3 }), b).zones;
+    for (let i = 1; i < 9; i++) assert.ok(Math.abs(z[i] - z[i - 1]) <= 1, `${k} ${v} zone ${i}`);
+  }
 });
 
 test("film tables: the films of site/films.json have a key of their own, apart from the camera's", () => {

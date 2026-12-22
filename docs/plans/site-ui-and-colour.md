@@ -25,6 +25,16 @@ The photographer: more films than Fujifilm's, presets that do not look alike, an
 - Lightroom's own and paid presets are not copied. A `.cube` or an enhanced `.xmp` the photographer owns can be imported (`engine.importCreativeProfile`).
 - Open: OmaRAW's looks and presets (OmaRAW, Mine, Спектр) still show «render only».
 
+## Selections, variants and one layout (done 2026-12-23)
+
+From the photographer's second round and their references (Lightroom mobile, RapidRAW).
+
+- Library and sidebar by stage, with what is left; «Finish» in a selection.
+- «This selection» in the order of making, variants as dots, − and + move the whole look by half a stop; what was tried stays beside its style until the editor closes. Copy and paste are gone.
+- Desktop: Adjust and Filters are tabs on the right; under 1180 px Presets joins them. Phone: six tools with icons, one panel of one height, a section of Light in sight without scrolling, Curve inside Light, Mixer and Calibration inside Color, a second tap on a tool puts the panel away.
+- The black and white presets were in colour because the browser kept the old list of films for ever: the list is now asked for by its content (`__LOOKS__`).
+- Saturation, Vibrance, Dehaze, the four tone sliders: `scale: 3`, `docs/omaraw-calls.md`.
+
 ## Order of work
 
 1. The canvas catches up with the site as it is today (step A), then gets the new screens (step B). The photographer says yes to B.

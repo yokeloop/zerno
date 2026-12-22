@@ -1,5 +1,4 @@
-// Presets: whole recipes (filter and sliders) the photographer applies in one tap, and
-// the temporary one: settings copied from a frame to paste on the next. A preset leaves
+// Presets: whole recipes (filter and sliders) the photographer applies in one tap. A preset leaves
 // the geometry alone, and the exposure when it does not name one. The library is library.ts;
 // what the photographer made in the selection at hand is styles() in src/site/edit.ts. X Weekly's are camera settings read as the
 // editor's sliders (recipes.ts says how); the photographer's own looks are OmaRAW presets
@@ -26,20 +25,3 @@ export function withPreset(e: Edit, p: Preset, startTemp?: number): Edit {
   if (p.wb && startTemp) out.temp = Math.round(Math.min(4000, Math.max(-4000, p.wb - startTemp + (p.edit.temp ?? 0))) / 50) * 50;
   return out;
 }
-
-const KEY = "zerno-clipboard";
-const saved = (() => {
-  try {
-    return JSON.parse(localStorage.getItem(KEY) || "null");
-  } catch {
-    return null;
-  }
-})();
-
-/** Settings copied from one frame for the next; kept across reloads on this device. */
-export const clipboard = $state<{ edit: Partial<Edit> | null; from: number | null }>(saved ?? { edit: null, from: null });
-$effect.root(() => {
-  $effect(() => {
-    localStorage.setItem(KEY, JSON.stringify({ edit: clipboard.edit, from: clipboard.from }));
-  });
-});

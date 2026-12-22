@@ -20,6 +20,8 @@ export interface Frame {
   edit: Edit | null;
   /** when the edit was saved */
   edited?: string | null;
+  /** when a frame of the selection first wore these settings */
+  since?: string | null;
   edit_state: "pending" | "applied" | null;
   rv: string | null;
   /** the frame's start in OmaRAW's units: what the base copy was rendered with */
@@ -37,6 +39,8 @@ export interface Summary {
   picked: number;
   rejected: number;
   decided: number;
+  done: string | null;
+  posts: { published: number; queued: number; draft: number } | null;
   covers?: { id: number; v: string }[];
 }
 

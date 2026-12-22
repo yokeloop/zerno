@@ -19,12 +19,12 @@ export const TONE_FS = `#version 300 es
 precision highp float;
 uniform sampler2D base, wide, fine, lut;
 uniform vec3 wb;
-uniform float zoneOffset, ev, c0, c1, clarity, detail, dehaze, dehazeGain, chroma, vibrance, lutSize, lutAmount, grey;
+uniform float zoneOffset, ev, c0, c1, clarity, detail, dehaze, hazeMin, chroma, vibrance0, vibrance1, chromaBase, saturation, satDark, lutSize, lutAmount, grey;
 uniform float zones[9];
 uniform bool mixOn, curveOn, curveLinked;
 uniform float mixHue[8], mixSat[8], mixBright[8], mixOffset, mixWidth, mixHueK, mixSatK, mixBrightK, mixDarkK;
 uniform mat3 prim;
-uniform vec3 lift;
+uniform vec3 lift, air;
 uniform sampler2D curves;
 uniform float curveGamma, curveScale;
 out vec4 color;
@@ -97,17 +97,52 @@ vec3 rgbCurve(vec3 x) {
   return FROM_2020 * w;
 }
 
+// colour balance in scene light, as colorbalancergb does it: chroma and vibrance move a
+// colour from white at one luminance (Kirk's Yrg), saturation trades its lightness for colour
+const mat3 XYZ = mat3(0.4124564, 0.2126729, 0.0193339, 0.3575761, 0.7151522, 0.1191920, 0.1804375, 0.0721750, 0.9503041);
+const mat3 LMS06 = mat3(0.257085, -0.394427, 0.064856, 0.859943, 1.175800, -0.076250, -0.031061, 0.106423, 0.559067);
+const mat3 GRADE = mat3(1.0877193, -0.0877193, 0.0, -0.6666667, 1.6666667, 0.0, 0.0206186, -0.0515464, 1.0309278);
+const vec3 WHITE = vec3(0.21902143, 0.54371398, 0.23726459);
+float vib(float v, float c) { return v * (1.0 - pow(max(c, 1e-4), abs(v))); }
+vec3 balance(vec3 x) {
+  if (chroma != 0.0 || vibrance1 != vibrance0) {
+    vec3 lms = LMS06 * (XYZ * max(x, vec3(0.0)));
+    float a = lms.r + lms.g + lms.b;
+    if (a > 1e-7) {
+      vec3 d = GRADE * (lms / a) - WHITE;
+      float c = length(d.rg);
+      // the base already carries the start's own chroma and vibrance
+      float f0 = max(1.0 + chromaBase + vib(vibrance0, c), 0.2);
+      float f1 = max(1.0 + chromaBase + chroma + vib(vibrance1, c / f0), 0.0);
+      vec3 l2 = inverse(GRADE) * (WHITE + d * (f1 / f0));
+      const vec3 Y = vec3(0.68990272, 0.34832189, 0.0);
+      l2 *= dot(lms, Y) / max(dot(l2, Y), 1e-7);
+      x = max(inverse(XYZ) * (inverse(LMS06) * l2), vec3(0.0));
+    }
+  }
+  if (saturation != 0.0) {
+    vec3 lab = TO_LAB * pow(max(TO_LMS * x, vec3(0.0)), vec3(1.0 / 3.0));
+    float c = length(lab.yz), k = max(0.0, 1.0 + saturation), c2 = c * k;
+    lab.x = sqrt(max(lab.x * lab.x - satDark * (c2 * c2 - c * c), 0.25 * lab.x * lab.x));
+    lab.yz *= k;
+    vec3 lms = inverse(TO_LAB) * lab;
+    x = max(inverse(TO_LMS) * (lms * lms * lms), vec3(0.0));
+  }
+  return x;
+}
+
 void main() {
   ivec2 size = textureSize(base, 0);
   vec2 uv = gl_FragCoord.xy / vec2(size);
   vec3 d = lin(texture(base, uv).rgb);
   vec3 x = uncurve(d, c0);
 
-  // dehaze: take away (or add) a share of the local haze, the blurred darkest channel
+  // dehaze as hazeremoval does it: how much of the air's light the darkest channel holds
+  // says how thick the haze is there; what lies behind it is brought back from the air
   if (dehaze != 0.0) {
-    vec3 w = uncurve(lin(texture(wide, uv).rgb), c0);
-    float haze = min(w.r, min(w.g, w.b));
-    x = max(x - dehaze * haze, vec3(0.0)) * (1.0 + dehaze * dehazeGain);
+    vec3 w = uncurve(lin(texture(fine, uv).rgb), c0) / air;
+    float t = max(1.0 - dehaze * min(w.r, min(w.g, w.b)), hazeMin);
+    x = max((x - air) / t + air, vec3(0.0));
   }
   x *= wb * exp2(ev);
   float y = luma(x);
@@ -125,13 +160,8 @@ void main() {
   x = max(x + lift, vec3(0.0));
   if (mixOn) x = mixer(x);
   if (curveOn) x = rgbCurve(x);
+  x = balance(x);
   vec3 o = curve(x, c1);
-
-  // colour balance: chroma moves every colour from grey, vibrance the dull ones more
-  float l = luma(o);
-  float mx = max(o.r, max(o.g, o.b)), mn = min(o.r, min(o.g, o.b));
-  float sat = mx > 1e-5 ? (mx - mn) / mx : 0.0;
-  o = l + (o - l) * max(0.0, 1.0 + chroma + vibrance * (1.0 - sat));
 
   vec3 s = srgb(o);
   if (lutAmount != 0.0) s = mix(s, sampleLut(s), lutAmount);

@@ -10,14 +10,14 @@
   import { cubicOut } from "svelte/easing";
   import { fade, fly } from "svelte/transition";
   import { motion } from "./lib/motion";
-  import { CALIB, CALIB_NAMES, COLOR_NAMES, CONTROLS, describe, isZone, lookName, normalize, NO_EDIT, SECTIONS, settingsOf, show, styles, withSettings, ZONE_KEYS, type CalibKey, type Color, type Control, type Curves, type Edit, type Tone } from "../../src/site/edit";
+  import { CALIB, CALIB_NAMES, COLOR_NAMES, CONTROLS, describe, families, isScaled, lookName, normalize, NO_EDIT, rescale, settingsOf, show, styleKey, styles, withSettings, type CalibKey, type Color, type Control, type Curves, type Edit, type Tone } from "../../src/site/edit";
   import { decide, history, saveEdit } from "./lib/api.svelte";
   import Cropper from "./lib/Cropper.svelte";
   import type { Histogram as H } from "./lib/gl/engine";
   import { ICONS } from "./lib/icons";
   import { looks, type LookInfo } from "./lib/looks";
   import { drawTiles } from "./lib/thumbs";
-  import { clipboard, PRESETS, withPreset, type Preset } from "./lib/presets.svelte";
+  import { PRESETS, withPreset, type Preset } from "./lib/presets.svelte";
   import Stage from "./lib/Stage.svelte";
   import type { Frame, Step, Version } from "./lib/types";
   import Review from "./Review.svelte";
@@ -25,11 +25,10 @@
   import CurveEditor from "./ui/CurveEditor.svelte";
   import Decide from "./ui/Decide.svelte";
   import Filmstrip from "./ui/Filmstrip.svelte";
-  import FilterTile from "./ui/FilterTile.svelte";
+  import Gallery, { type Shelf } from "./ui/Gallery.svelte";
   import Histogram from "./ui/Histogram.svelte";
   import HistoryStep from "./ui/HistoryStep.svelte";
   import IconButton from "./ui/IconButton.svelte";
-  import PropChip from "./ui/PropChip.svelte";
   import RulerSlider from "./ui/RulerSlider.svelte";
   import Segmented from "./ui/Segmented.svelte";
   import Sheet from "./ui/Sheet.svelte";
@@ -60,26 +59,24 @@
   type Tool = "light" | "curve" | "color" | "mixer" | "effects" | "calib" | "crop" | "filters" | "presets" | "history";
   let wide = $state(innerWidth >= 900);
   let tool = $state<Tool>("light");
-  let prop = $state<Tone>("exposure");
   let hue = $state<Color>("red");
-  let band = $state(1);
-  let cal = $state<CalibKey>("rh");
   let before = $state(false);
   let clean = $state(false);
   let strip = $state(false);
   let menu = $state(false);
   let reviewing = $state(false);
   let toast = $state("");
-  let icons = $state(localStorage.getItem("grain-icons") === "1");
+  // the phone's panel put away: only the picture, the decisions and the tools
+  let folded = $state(false);
   let hist = $state<H | null>(null);
   let error = $state("");
   let shown = $state({ w: 0, h: 0 });
-  // the mixer starts folded since 2026-12-22 (photographer), also where the old list kept it open
-  const PANELS = "grain-panels-2";
-  let open = $state<Record<string, boolean>>({
-    filter: true, light: true, curve: true, color: true, mixer: false, effects: true, calib: false,
-    ...JSON.parse(localStorage.getItem(PANELS) || JSON.stringify({ ...JSON.parse(localStorage.getItem("grain-panels") || "{}"), mixer: false })),
-  });
+  // what the photographer moves on every frame stands open, the rest is folded (2026-12-23)
+  const PANELS = "grain-panels-3";
+  let open = $state<Record<string, boolean>>({ light: true, color: true, effects: true, curve: false, mixer: false, calib: false, ...JSON.parse(localStorage.getItem(PANELS) || "{}") });
+  let rightTab = $state<"adjust" | "filters" | "presets">("adjust");
+  // no room for the left panel: its presets become a tab on the right
+  let narrow = $state(innerWidth <= 1180);
   let off = $state<Record<string, boolean>>({});
   let leftTab = $state<"presets" | "history">("presets");
   let allLooks = $state<LookInfo[]>([]);
@@ -100,6 +97,8 @@
     undo = [];
     redo = [];
     off = {};
+    thumbs = {};
+    drawn.clear();
     steps = [];
     versions = [];
   }
@@ -156,7 +155,7 @@
   onMount(() => {
     looks().then((l) => (allLooks = l));
     document.body.style.overflow = "hidden";
-    const resize = () => (wide = innerWidth >= 900);
+    const resize = () => ((wide = innerWidth >= 900), (narrow = innerWidth <= 1180));
     const key = (e: KeyboardEvent) => {
       const t = e.target as HTMLInputElement | null;
       const range = t?.tagName === "INPUT" && t.type === "range";
@@ -203,6 +202,10 @@
   });
 
   function record(e: Edit, label: string) {
+    // a style keeps the place it was given when it was made
+    const key = styleKey(e);
+    if (key && !tried.some((x) => JSON.stringify(x) === key)) tried = [...tried, settingsOf(e)].slice(-40);
+    frame.since = key ? (worn.find((s) => s.key === key)?.since ?? new Date().toISOString()) : null;
     frame.edit = e;
     frame.edited = new Date().toISOString();
     frame.edit_state = "pending";
@@ -247,11 +250,8 @@
 
   const set = (key: Tone, v: number) => {
     touched = true;
-    if (isZone(key) && draft.scale !== 2) {
-      // the first touch moves an old edit to the wide scale: there a value does twice as much
-      for (const z of ZONE_KEYS) if (z !== key) draft[z] = Math.round(draft[z] / 2);
-      draft.scale = 2;
-    }
+    // the first touch moves an old edit to the newest, stronger scale
+    if (isScaled(key) && draft.scale !== 3) draft = rescale($state.snapshot(draft) as Edit);
     (draft as any)[key] = v;
   };
   const setMix = (c: Color, i: number, v: number) => {
@@ -296,22 +296,14 @@
     draft = withSettings(draft, $state.snapshot(e) as Edit);
     commit(`Style of #${from}`);
   }
-  function copySettings() {
-    clipboard.edit = settingsOf($state.snapshot(draft) as Edit);
-    clipboard.from = frame.id;
-    say("Settings copied");
-  }
-  function pasteSettings() {
-    if (!clipboard.edit) return;
-    draft = withSettings(draft, $state.snapshot(clipboard.edit) as Edit);
-    commit(`Paste settings from #${clipboard.from}`);
+  /** The whole look half a stop darker or lighter. */
+  function brighter(d: number) {
+    set("exposure", Math.min(5, Math.max(-5, Math.round((draft.exposure + d) * 20) / 20)));
+    commit();
   }
 
   // The tiles show this very frame through each filter, preset and style. Only the group in
   // sight is drawn, again when the frame or what lies under the tile has changed.
-  let group = $state(localStorage.getItem("grain-films") ?? "Fujifilm");
-  const SHELVES = [...new Set(PRESETS.map((p) => p.group))];
-  let shelf = $state(SHELVES.find((g) => g === localStorage.getItem("grain-presets")) ?? SHELVES[0]);
   let thumbs = $state<Record<string, string>>({});
   let drawn = new Map<string, string>();
   const plain = () => `/img/${frame.id}-s.jpg?v=${frame.v}`;
@@ -335,23 +327,55 @@
     const t = setTimeout(() => (settled = e), 450);
     return () => clearTimeout(t);
   });
+  const SHELVES = [...new Set(PRESETS.map((p) => p.group))];
+  const MINE = "This selection";
+  const filtersShown = $derived(!clean && (wide ? rightTab === "filters" : tool === "filters" && !folded));
+  const presetsShown = $derived(!clean && (wide ? (narrow ? rightTab === "presets" : leftTab === "presets") : tool === "presets" && !folded));
+  // the groups in sight, only their tiles are drawn
+  let seenFilms = $state.raw<string[]>([]), seenPresets = $state.raw<string[]>([]);
+  const saw = (was: string[], now: string[]) => (was.join() === now.join() ? was : now);
+  const worn = $derived(styles(all));
+  let tried = $state.raw<Edit[]>([]);
+  const mine = $derived(families(worn, tried));
+  const wears = $derived(styleKey($state.snapshot(draft) as Edit));
   $effect(() => {
     const at = { ...settled, look: null };
-    return tiles(wide ? !!open.filter && !clean : tool === "filters", [{ key: "f:", edit: at }, ...allLooks.filter((l) => l.group === group && l.file).map((l) => ({ key: `f:${l.key}`, edit: { ...at, look: { key: l.key, amount: 100 } } }))]);
+    return tiles(filtersShown, [{ key: "f:", edit: at }, ...allLooks.filter((l) => seenFilms.includes(l.group) && l.file).map((l) => ({ key: `f:${l.key}`, edit: { ...at, look: { key: l.key, amount: 100 } } }))]);
   });
-  const presetsShown = $derived(wide ? leftTab === "presets" && !clean : tool === "presets");
-  const worn = $derived(styles(all));
-  const wears = $derived(JSON.stringify(settingsOf($state.snapshot(draft) as Edit)));
-  $effect(() => tiles(presetsShown, (everyStyle ? worn : worn.slice(0, FEW)).map((s) => ({ key: `s:${s.key}`, edit: withSettings(settled, s.edit) }))));
-  $effect(() => tiles(presetsShown, PRESETS.filter((p) => p.group === shelf).map((p) => ({ key: `p:${p.name}`, edit: withPreset(settled, p, frame.start?.temp) }))));
-  // the last nine used stand in sight, the rest behind a button
-  const FEW = 9;
-  let everyStyle = $state(false);
+  $effect(() => tiles(presetsShown && seenPresets.includes(MINE), mine.flatMap((f) => f.variants).map((s) => ({ key: `s:${s.key}`, edit: withSettings(settled, s.edit) }))));
+  $effect(() => tiles(presetsShown, PRESETS.filter((p) => seenPresets.includes(p.group)).map((p) => ({ key: `p:${p.name}`, edit: withPreset(settled, p, frame.start?.temp) }))));
   const styleName = (e: Edit) => (e.look ? `${allLooks.find((l) => l.key === e.look!.key)?.name ?? lookName(e.look.key)}${e.look.amount === 100 ? "" : ` ${e.look.amount}`}` : "No filter");
   const styleRest = (e: Edit) => describe(NO_EDIT, { ...e, look: null }).replace("No change", "");
 
-  const lookInfo = $derived(allLooks.find((l) => l.key === draft.look?.key));
   const groups = $derived([...new Set(allLooks.map((l) => l.group))]);
+  const filmShelves = $derived<Shelf[]>(
+    groups.map((g, i) => ({
+      name: g,
+      tiles: [
+        ...(i === 0 ? [{ key: "f:", name: "None", src: thumbs["f:"] ?? plain(), on: !draft.look, onclick: () => pickLook(null) }] : []),
+        ...allLooks.filter((l) => l.group === g).map((l) => ({ key: l.key, name: l.name, title: l.note, src: l.file ? (thumbs[`f:${l.key}`] ?? plain()) : null, on: draft.look?.key === l.key, onclick: () => pickLook(l) })),
+      ],
+    })),
+  );
+  const presetShelves = $derived<Shelf[]>([
+    {
+      name: MINE,
+      empty: "Edit a frame and its settings appear here, ready for the next one.",
+      tiles: mine.map((f) => {
+        const mineAt = f.variants.findIndex((s) => s.key === wears);
+        // not on this frame yet: the variant most frames wear
+        const at = mineAt >= 0 ? mineAt : f.variants.reduce((b, s, i) => (s.ids.length > f.variants[b].ids.length ? i : b), 0);
+        const s = f.variants[at], wear = (i: number) => wearStyle(f.variants[i].edit, f.variants[i].ids[0] ?? frame.id);
+        return {
+          key: f.key, name: styleName(s.edit), sub: styleRest(s.edit), title: describe(NO_EDIT, s.edit) + (s.ids.length ? ` · from #${s.ids[0]}` : ""), src: thumbs[`s:${s.key}`] ?? plain(),
+          on: mineAt >= 0, count: f.variants.reduce((n, x) => n + x.ids.length, 0), dots: { n: f.variants.length, at, pick: wear }, onclick: () => wear(at),
+        };
+      }),
+    },
+    ...SHELVES.map((g) => ({ name: g, tiles: PRESETS.filter((p) => p.group === g).map((p) => ({ key: p.name, name: p.name, title: p.note ? `${p.name}: ${p.note}` : p.name, src: thumbs[`p:${p.name}`] ?? plain(), onclick: () => applyPreset(p) })) })),
+  ]);
+
+  const lookInfo = $derived(allLooks.find((l) => l.key === draft.look?.key));
 
   const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   /** "v2 · rendered 14:05" over the step a version was rendered from */
@@ -362,20 +386,20 @@
   const PANEL: Record<string, string> = { filter: "Filter", light: "Light", curve: "Curve", color: "Color", mixer: "Color Mixer", effects: "Effects", calib: "Calibration" };
   const changedIn = (s: string) =>
     s === "filter" ? draft.look !== null : s === "mixer" ? !!normalize(draft).mixer : s === "curve" ? !!normalize(draft).curve : s === "calib" ? !!normalize(draft).calib : CONTROLS.some((c) => c.section === s && draft[c.key] !== 0);
-  const PHONE_TOOLS: { key: Tool; label: string }[] = [
-    { key: "presets", label: "Presets" },
-    { key: "light", label: "Light" }, { key: "curve", label: "Curve" }, { key: "color", label: "Color" }, { key: "effects", label: "Effects" },
-    { key: "filters", label: "Filters" }, { key: "crop", label: "Crop" }, { key: "mixer", label: "Mixer" }, { key: "calib", label: "Calibration" }, { key: "history", label: "History" },
+  // the phone's tools, all in sight; what is used now and then opens from inside its section
+  const PHONE_TOOLS: { key: Tool; label: string; icon: string }[] = [
+    { key: "presets", label: "Presets", icon: "presets" }, { key: "filters", label: "Filters", icon: "film" },
+    { key: "light", label: "Light", icon: "exposure" }, { key: "color", label: "Color", icon: "temp" }, { key: "effects", label: "Effects", icon: "vignette" },
+    { key: "crop", label: "Crop", icon: "crop" },
   ];
-  $effect(() => {
-    // the chips of a section start at its first control
-    if (tool === "light" || tool === "color" || tool === "effects") {
-      const t = tool;
-      untrack(() => {
-        if (control(prop).section !== t) prop = CONTROLS.find((c) => c.section === t)!.key;
-      });
-    }
-  });
+  const PARENT: Partial<Record<Tool, Tool>> = { curve: "light", mixer: "color", calib: "color", history: "light" };
+  const home = $derived(PARENT[tool] ?? tool);
+  const TITLE: Record<Tool, string> = { ...(PANEL as any), presets: "Presets", filters: "Filters", crop: "Crop", history: "History" };
+  const touchedIn = (k: Tool) => (k === "crop" ? draft.angle !== 0 || draft.turn !== 0 : k === "presets" ? false : k === "filters" ? changedIn("filter") : changedIn(k) || (k === "light" && changedIn("curve")) || (k === "color" && (changedIn("mixer") || changedIn("calib"))));
+  function pickTool(k: Tool) {
+    if (home === k && tool === k) folded = !folded;
+    else ((tool = k), (folded = false));
+  }
   function fold(s: string) {
     open[s] = !open[s];
     localStorage.setItem(PANELS, JSON.stringify(open));
@@ -451,55 +475,28 @@
   </div>
 {/snippet}
 
-{#snippet filterTiles()}
-  <div class="groups">
-    {#each groups as g}<button class={["grp", group === g && "on"]} onclick={() => ((group = g), localStorage.setItem("grain-films", g))}>{g}</button>{/each}
-  </div>
-  <div class="tiles">
-    <FilterTile name="None" src={thumbs["f:"] ?? plain()} on={!draft.look} onclick={() => pickLook(null)} />
-    {#each allLooks.filter((l) => l.group === group) as l (l.key)}
-      <FilterTile name={l.name} title={l.note} src={l.file ? (thumbs[`f:${l.key}`] ?? plain()) : null} on={draft.look?.key === l.key} onclick={() => pickLook(l)} />
-    {/each}
-  </div>
+{#snippet amount()}
   {#if draft.look}
     <div class="amount">
       <span class="muted">{lookInfo?.name ?? lookName(draft.look.key)}</span>
-      <input type="range" min="0" max="200" step="1" value={draft.look.amount}
-        oninput={(e) => (draft.look = { ...draft.look!, amount: Number((e.currentTarget as HTMLInputElement).value) })} onchange={() => commit()} />
+      <input type="range" min="0" max="200" step="1" value={draft.look.amount} aria-label="Strength of the filter"
+        oninput={(e) => (draft.look = { ...draft.look!, amount: Number((e.currentTarget as HTMLInputElement).value) })} onchange={() => commit()} ondblclick={() => ((draft.look = { ...draft.look!, amount: 100 }), commit())} />
       <span>{draft.look.amount}</span>
+      <button class={["eye", off.filter && "shut"]} title="Show the frame without the filter" aria-label="Filter on or off" onclick={() => (off.filter = !off.filter)}>{off.filter ? "◌" : "◉"}</button>
     </div>
-  {/if}
+  {:else}<div class="amount none">No filter</div>{/if}
 {/snippet}
 
-{#snippet presetList()}
-  <div class="caps pg first">This selection {#if worn.length > FEW}<button class="link" onclick={() => (everyStyle = !everyStyle)}>{everyStyle ? "Fewer" : `All ${worn.length}`}</button>{/if}</div>
-  {#if worn.length}
-    <div class="tiles">
-      {#each everyStyle ? worn : worn.slice(0, FEW) as s (s.key)}
-        <FilterTile name={styleName(s.edit)} sub={styleRest(s.edit)} count={s.ids.length} title="{describe(NO_EDIT, s.edit)} · from #{s.ids[0]}" src={thumbs[`s:${s.key}`] ?? plain()}
-          on={wears === s.key} onclick={() => wearStyle(s.edit, s.ids[0])} />
-      {/each}
-    </div>
-  {:else}
-    <div class="muted small">Edit a frame and its settings appear here, ready for the next one.</div>
-  {/if}
-  <div class="caps pg">Library</div>
-  <div class="groups">
-    {#each SHELVES as g}<button class={["grp", shelf === g && "on"]} onclick={() => ((shelf = g), localStorage.setItem("grain-presets", g))}>{g}</button>{/each}
-  </div>
-  <div class="tiles">
-    {#each PRESETS.filter((p) => p.group === shelf) as p (p.name)}
-      <FilterTile name={p.name} title={p.note ? `${p.name}: ${p.note}` : p.name} src={thumbs[`p:${p.name}`] ?? plain()} onclick={() => applyPreset(p)} />
-    {/each}
-  </div>
-  <div class="caps pg">From another selection</div>
-  <div class="clip">
-    <Button small onclick={copySettings}>Copy settings</Button>
-    <Button small kind={clipboard.edit && clipboard.from !== frame.id ? "primary" : "secondary"} disabled={!clipboard.edit || clipboard.from === frame.id} onclick={pasteSettings}>
-      Paste{clipboard.from ? ` from #${clipboard.from}` : ""}
-    </Button>
+{#snippet stepper()}
+  <div class="stepper">
+    <button onclick={() => brighter(-0.5)} aria-label="Half a stop darker">−</button>
+    <span title="Exposure of this frame">{@render glyph("exposure")}{show("exposure", draft.exposure) || "0.00"}</span>
+    <button onclick={() => brighter(0.5)} aria-label="Half a stop lighter">+</button>
   </div>
 {/snippet}
+
+{#snippet films()}<Gallery shelves={filmShelves} {wide} at={untrack(() => lookInfo?.group ?? "")} onseen={(n) => (seenFilms = saw(seenFilms, n))} />{/snippet}
+{#snippet presetList()}<Gallery shelves={presetShelves} {wide} onseen={(n) => (seenPresets = saw(seenPresets, n))} />{/snippet}
 
 {#snippet historyList()}
   {#if versions.length}<div class="caps pg">Versions <button class="link" onclick={() => (reviewing = true)}>Compare</button></div>{/if}
@@ -517,7 +514,7 @@
   <div class="head">
     <button class="fold" onclick={() => fold(s)} aria-expanded={!!open[s]}><i>{open[s] ? "▾" : "▸"}</i> {PANEL[s]}</button>
     {#if changedIn(s)}
-      {#if s !== "filter"}<button class="rs" onclick={() => resetSection(s)}>Reset</button>{/if}
+      <button class="rs" onclick={() => resetSection(s)}>Reset</button>
       <button class={["eye", off[s] && "shut"]} title="Show the frame without this section" aria-label="{PANEL[s]} on or off" onclick={() => (off[s] = !off[s])}>{off[s] ? "◌" : "◉"}</button>
     {/if}
   </div>
@@ -525,8 +522,22 @@
 
 {#snippet sliders(section: string)}
   {#each CONTROLS.filter((c) => c.section === section) as c (c.key)}
-    <SliderRow label={c.label} value={draft[c.key]} min={c.min} max={c.max} step={c.step} track={c.track} show={showOf(c)}
+    <SliderRow line={!wide} label={c.label} value={draft[c.key]} min={c.min} max={c.max} step={c.step} track={c.track} show={showOf(c)}
       input={(v) => set(c.key, v)} commit={(v) => (set(c.key, v), commit())} />
+  {/each}
+{/snippet}
+
+{#snippet mixerTool()}
+  <Swatches mixer={draft.mixer} bind:value={hue} />
+  {#each BANDS as [name], i (name)}
+    <SliderRow line={!wide} label={name} value={draft.mixer?.[hue]?.[i] ?? 0} min={-100} max={100} step={1} track={bandTrack(hue, i)} show={signed} input={(v) => setMix(hue, i, v)} commit={(v) => (setMix(hue, i, v), commit())} />
+  {/each}
+{/snippet}
+
+{#snippet calibTool()}
+  {#each CALIB as c, i (c)}
+    {#if wide && CALIB_NAMES[c][0] !== CALIB_NAMES[CALIB[i - 1]]?.[0]}<div class="caps pg">{CALIB_NAMES[c][0]}</div>{/if}
+    <SliderRow line={!wide} label={wide ? CALIB_NAMES[c][1] : `${CALIB_NAMES[c][0].replace(" Primary", "")} ${CALIB_NAMES[c][1].slice(0, 3).toLowerCase()}`} value={draft.calib?.[c] ?? 0} min={-100} max={100} step={1} track={CALIB_NAMES[c][2]} show={signed} input={(v) => setCal(c, v)} commit={(v) => (setCal(c, v), commit())} />
   {/each}
 {/snippet}
 
@@ -535,9 +546,7 @@
     {#if !clean}
       <aside class="left">
         <Segmented options={[{ key: "presets", label: "Presets" }, { key: "history", label: "History" }]} bind:value={leftTab} />
-        <div class="scroll">
-          {#if leftTab === "presets"}{@render presetList()}{:else}{@render historyList()}{/if}
-        </div>
+        {#if leftTab === "presets"}{@render stepper()}{@render presetList()}{:else}<div class="scroll">{@render historyList()}</div>{/if}
       </aside>
     {/if}
     <main class="center">
@@ -571,26 +580,22 @@
     {#if !clean}
       <aside class="right">
         <Histogram data={hist} info={frame.shot ?? ""} />
-        <div class="scroll">
-          <div class="sect">{@render head("filter")}{#if open.filter}{@render filterTiles()}{/if}</div>
-          <div class="sect">{@render head("light")}{#if open.light}{@render sliders("light")}{/if}</div>
-          <div class="sect">{@render head("curve")}{#if open.curve}<CurveEditor curve={draft.curve} {hist} height={220} input={setCurve} commit={() => commit()} />{/if}</div>
-          <div class="sect">{@render head("color")}{#if open.color}{@render sliders("color")}{/if}</div>
-          <div class="sect">{@render head("effects")}{#if open.effects}{@render sliders("effects")}{/if}</div>
-          <div class="sect">{@render head("mixer")}{#if open.mixer}
-            <Swatches mixer={draft.mixer} bind:value={hue} />
-            {#each BANDS as [name], i (name)}
-              <SliderRow label={name} value={draft.mixer?.[hue]?.[i] ?? 0} min={-100} max={100} step={1} track={bandTrack(hue, i)} show={signed} input={(v) => setMix(hue, i, v)} commit={(v) => (setMix(hue, i, v), commit())} />
-            {/each}
-          {/if}</div>
-          <div class="sect">{@render head("calib")}{#if open.calib}
-            {#each CALIB as c, i (c)}
-              {#if CALIB_NAMES[c][0] !== CALIB_NAMES[CALIB[i - 1]]?.[0]}<div class="caps pg">{CALIB_NAMES[c][0]}</div>{/if}
-              <SliderRow label={CALIB_NAMES[c][1]} value={draft.calib?.[c] ?? 0} min={-100} max={100} step={1} track={CALIB_NAMES[c][2]} show={signed} input={(v) => setCal(c, v)} commit={(v) => (setCal(c, v), commit())} />
-            {/each}
-          {/if}</div>
-          <div class="foot"><Button kind="ghost" small onclick={resetAll}>Reset all</Button></div>
-        </div>
+        <Segmented options={[{ key: "adjust", label: "Adjust" }, { key: "filters", label: "Filters" }, ...(narrow ? [{ key: "presets" as const, label: "Presets" }] : [])]} bind:value={rightTab} />
+        {#if rightTab === "filters"}
+          {@render amount()}{@render films()}
+        {:else if rightTab === "presets" && narrow}
+          {@render stepper()}{@render presetList()}
+        {:else}
+          <div class="scroll">
+            <div class="sect">{@render head("light")}{#if open.light}{@render sliders("light")}{/if}</div>
+            <div class="sect">{@render head("color")}{#if open.color}{@render sliders("color")}{/if}</div>
+            <div class="sect">{@render head("effects")}{#if open.effects}{@render sliders("effects")}{/if}</div>
+            <div class="sect">{@render head("curve")}{#if open.curve}<CurveEditor curve={draft.curve} {hist} height={220} input={setCurve} commit={() => commit()} />{/if}</div>
+            <div class="sect">{@render head("mixer")}{#if open.mixer}{@render mixerTool()}{/if}</div>
+            <div class="sect">{@render head("calib")}{#if open.calib}{@render calibTool()}{/if}</div>
+            <div class="foot"><Button kind="ghost" small onclick={resetAll}>Reset all</Button></div>
+          </div>
+        {/if}
       </aside>
     {/if}
   {:else}
@@ -610,40 +615,38 @@
     <div class="frame" onpointerdown={down} onpointermove={drift} onpointerup={lift} onpointercancel={() => (clearTimeout(hold), (before = false), (t0 = null))} role="presentation">{@render picture()}</div>
     {#if !clean}
       <div class="pdec"><Decide flag={frame.flag} stars={frame.stars} set={setDecision} /></div>
-      <div class="tools" in:fly={{ y: 80, duration: motion(240), easing: cubicOut }}>
-        {#if tool === "light" || tool === "color" || tool === "effects"}
-          <div class="chips">
-            {#each CONTROLS.filter((x) => x.section === tool) as x (x.key)}
-              <PropChip label={x.label} icon={icons ? x.key : ""} changed={draft[x.key] !== 0} on={prop === x.key} onclick={() => (prop = x.key)} />
-            {/each}
+      {#if !folded}
+        <div class={["panel", (tool === "presets" || tool === "filters") && "flush"]} in:fly={{ y: 60, duration: motion(180), easing: cubicOut }}>
+          <div class="phead">
+            {#if tool === "filters"}{@render amount()}
+            {:else}
+              <b>{TITLE[tool]}</b>
+              {#if tool === "presets"}{@render stepper()}
+              {:else if tool === "light"}<button class={["open", changedIn("curve") && "ch"]} onclick={() => (tool = "curve")}>{@render glyph("curve")}Curve</button>
+              {:else if tool === "color"}
+                <button class={["open", changedIn("mixer") && "ch"]} onclick={() => (tool = "mixer")}>{@render glyph("mixer")}Mixer</button>
+                <button class={["open", changedIn("calib") && "ch"]} onclick={() => (tool = "calib")}>{@render glyph("calib")}Calibration</button>
+              {:else if PARENT[tool]}
+                {#if tool !== "curve" && changedIn(tool)}<button class="open" onclick={() => resetSection(tool)}>Reset</button>{/if}
+                <button class="open done" onclick={() => (tool = PARENT[tool]!)}>Done</button>
+              {/if}
+            {/if}
           </div>
-          <RulerSlider label={cur.label} value={draft[cur.key]} min={cur.min} max={cur.max} step={cur.step} show={showOf(cur)} input={(v) => set(cur.key, v)} commit={(v) => (set(cur.key, v), commit())} />
-        {:else if tool === "curve"}
-          <CurveEditor curve={draft.curve} {hist} height={180} input={setCurve} commit={() => commit()} />
-        {:else if tool === "mixer"}
-          <Swatches mixer={draft.mixer} bind:value={hue} />
-          <div class="chips three">
-            {#each BANDS as [name, icon], i (name)}<PropChip label={name} icon={icons ? icon : ""} changed={!!draft.mixer?.[hue]?.[i]} on={band === i} onclick={() => (band = i)} />{/each}
+          <div class="pbody">
+            {#if tool === "light" || tool === "color" || tool === "effects"}{@render sliders(tool)}
+            {:else if tool === "curve"}<CurveEditor curve={draft.curve} {hist} height={160} input={setCurve} commit={() => commit()} />
+            {:else if tool === "mixer"}{@render mixerTool()}
+            {:else if tool === "calib"}{@render calibTool()}
+            {:else if tool === "crop"}{@render cropTools()}
+            {:else if tool === "filters"}{@render films()}
+            {:else if tool === "presets"}{@render presetList()}
+            {:else}{@render historyList()}{/if}
           </div>
-          <RulerSlider label="{COLOR_NAMES[hue][0]} {BANDS[band][0].toLowerCase()}" value={draft.mixer?.[hue]?.[band] ?? 0} min={-100} max={100} step={1} show={signed} input={(v) => setMix(hue, band, v)} commit={(v) => (setMix(hue, band, v), commit())} />
-        {:else if tool === "calib"}
-          <div class="chips">
-            {#each CALIB as c (c)}<PropChip label="{CALIB_NAMES[c][0].replace(' Primary', '')} {CALIB_NAMES[c][1].toLowerCase()}" changed={!!draft.calib?.[c]} on={cal === c} onclick={() => (cal = c)} />{/each}
-          </div>
-          <RulerSlider label="{CALIB_NAMES[cal][0]} {CALIB_NAMES[cal][1].toLowerCase()}" value={draft.calib?.[cal] ?? 0} min={-100} max={100} step={1} show={signed} input={(v) => setCal(cal, v)} commit={(v) => (setCal(cal, v), commit())} />
-        {:else if tool === "crop"}
-          {@render cropTools()}
-        {:else if tool === "filters"}
-          {@render filterTiles()}
-        {:else if tool === "presets"}
-          <div class="list">{@render presetList()}</div>
-        {:else}
-          <div class="list">{@render historyList()}</div>
-        {/if}
-      </div>
+        </div>
+      {/if}
       <nav class="ptabs">
         {#each PHONE_TOOLS as t (t.key)}
-          <button class={[tool === t.key && "on"]} onclick={(e) => ((tool = t.key), e.currentTarget.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" }))}>{t.label}{#if changedIn(t.key === "filters" ? "filter" : t.key)}<i></i>{/if}</button>
+          <button class={[home === t.key && !folded && "on"]} onclick={() => pickTool(t.key)} aria-expanded={home === t.key && !folded}>{@render glyph(t.icon)}{t.label}{#if touchedIn(t.key)}<i></i>{/if}</button>
         {/each}
       </nav>
     {/if}
@@ -652,10 +655,8 @@
 
 <Sheet open={menu} close={() => (menu = false)} title="{frame.file} · #{frame.id}">
   <p class="info">{frame.place || "Place not set"} · {day}{#if frame.shot}<br />{frame.shot}{/if}{#if frame.note}<br />{frame.note}{/if}</p>
-  <button class="mi" onclick={() => ((menu = false), copySettings())}>Copy settings</button>
-  <button class="mi" disabled={!clipboard.edit || clipboard.from === frame.id} onclick={() => ((menu = false), pasteSettings())}>Paste settings{clipboard.from ? ` from #${clipboard.from}` : ""}</button>
+  <button class="mi" onclick={() => ((menu = false), (tool = "history"), (folded = false))}>History</button>
   <button class="mi" disabled={!versions.length} onclick={() => ((menu = false), (reviewing = true))}>Compare versions</button>
-  <button class="mi" onclick={() => ((icons = !icons), localStorage.setItem("grain-icons", icons ? "1" : "0"))}>Tools as icons <b>{icons ? "On" : "Off"}</b></button>
   <button class="mi" onclick={() => ((menu = false), resetAll())}>Reset all</button>
 </Sheet>
 
@@ -696,6 +697,7 @@
   .under { padding: 0 16px 14px; max-width: 640px; margin: 0 auto; width: 100%; }
   .sect { border-top: 1px solid var(--hair); padding: 8px 0; }
   .head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+  .wide :global(.seg) { display: flex; flex: none; } .wide :global(.seg button) { flex: 1; }
   .fold { background: none; border: 0; padding: 0; font-weight: 600; font-size: 13px; flex: 1; text-align: left; }
   .eye { background: none; border: 0; color: var(--dim); font-size: 13px; }
   .eye.shut { color: var(--acc); }
@@ -713,19 +715,23 @@
   .count.on { color: var(--acc); border-color: var(--acc); }
   .phone .frame { position: relative; flex: 1; min-height: 0; margin: 4px 0; touch-action: none; user-select: none; }
   .pdec { padding: 4px 14px 2px; }
-  .tools { padding: 8px 14px 6px; max-height: 44vh; overflow: auto; }
-  .chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 8px; margin: 0 -14px; padding-left: 14px; padding-right: 14px; }
-  .chips::-webkit-scrollbar { display: none; }
-  .chips.three { justify-content: center; padding-top: 4px; }
-  .ptabs { display: flex; overflow-x: auto; scrollbar-width: none; border-top: 1px solid var(--hair); padding: 0 6px calc(env(safe-area-inset-bottom) + 8px); }
-  .ptabs::-webkit-scrollbar { display: none; }
-  .ptabs button { position: relative; flex: none; background: none; border: 0; height: 48px; padding: 0 14px; font-size: 14px; font-weight: 500; color: var(--dim); }
+  /* one height for every tool, so the picture stays where it is */
+  .panel { height: 268px; display: flex; flex-direction: column; border-top: 1px solid var(--hair); }
+  .phead { display: flex; align-items: center; gap: 8px; height: 44px; flex: none; padding: 0 14px; }
+  .phead b { flex: 1; font-size: 15px; font-weight: 600; }
+  .open { height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: none; font-size: 13px; display: inline-flex; align-items: center; gap: 6px; }
+  .open :global(svg) { width: 16px; height: 16px; }
+  .open.ch { border-color: var(--acc); color: var(--acc); }
+  .open.done { border-radius: 16px; }
+  .pbody { flex: 1; min-height: 0; overflow: hidden auto; padding: 0 14px 6px; scrollbar-width: none; }
+  .pbody::-webkit-scrollbar { display: none; }
+  .flush .pbody { padding: 0; display: flex; flex-direction: column; overflow: hidden; }
+  .ptabs { display: grid; grid-template-columns: repeat(6, 1fr); border-top: 1px solid var(--hair); padding: 0 4px calc(env(safe-area-inset-bottom) + 4px); }
+  .ptabs button { position: relative; background: none; border: 0; height: 56px; padding: 0; font-size: 11px; font-weight: 500; color: var(--dim); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; touch-action: manipulation; }
   .ptabs button.on { color: var(--fg); box-shadow: inset 0 2px 0 var(--acc); }
-  .ptabs i { position: absolute; right: 6px; top: 13px; width: 5px; height: 5px; border-radius: 50%; background: var(--acc); }
-  .list { padding-bottom: 8px; }
+  .ptabs i { position: absolute; left: calc(50% + 13px); top: 9px; width: 6px; height: 6px; border-radius: 50%; background: var(--acc); }
   .info { font-size: 13px; color: var(--dim); margin: 0 0 8px; line-height: 1.5; }
   .mi { display: flex; justify-content: space-between; align-items: center; width: 100%; height: 48px; border: 0; border-top: 1px solid var(--hair); background: none; text-align: left; font-size: 15px; padding: 0 2px; }
-  .mi b { font-weight: 500; color: var(--acc); }
   .mi:disabled { opacity: .4; }
 
   /* shared tools */
@@ -736,21 +742,16 @@
   .ratio.on { border-color: var(--acc); color: var(--acc); }
   .turns { display: flex; align-items: center; gap: 6px; }
   .level { flex: 1; min-width: 0; }
-  .groups { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin-bottom: 8px; }
-  .groups::-webkit-scrollbar { display: none; }
-  .grp { flex: none; background: none; border: 0; padding: 8px 10px; font-size: 12px; color: var(--dim); border-radius: 12px; }
-  .grp.on { background: var(--raised); color: var(--fg); }
-  .tiles { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 2px 2px 6px; }
-  .tiles::-webkit-scrollbar { display: none; }
-  .wide .tiles { --tile: 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(68px, 1fr)); align-content: start; overflow: visible; }
-  /* a long group of films scrolls in its own window, the sliders stay near */
-  .right .tiles { max-height: 262px; overflow-y: auto; scrollbar-width: thin; }
-  .amount { display: grid; grid-template-columns: auto 1fr 36px; gap: 8px; align-items: center; font-size: 12px; margin-top: 6px; }
-  .amount input { accent-color: var(--acc); }
-  .clip { display: flex; gap: 6px; margin-bottom: 8px; }
+  .amount { display: grid; grid-template-columns: minmax(0, auto) 1fr 28px auto; gap: 10px; align-items: center; font-size: 13px; flex: 1; min-height: 28px; }
+  .wide .amount { flex: none; }
+  .amount > span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 130px; }
+  .amount.none { color: var(--dim); }
+  .amount input { accent-color: var(--acc); min-width: 0; }
+  .stepper { display: flex; align-items: center; justify-content: space-between; border: 1px solid var(--line); border-radius: 10px; height: 34px; flex: none; }
+  .stepper button { width: 44px; height: 32px; border: 0; background: none; font-size: 18px; line-height: 1; }
+  .stepper span { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-variant-numeric: tabular-nums; min-width: 68px; justify-content: center; }
+  .stepper :global(svg) { width: 15px; height: 15px; color: var(--dim); }
   .pg { margin: 14px 0 6px; }
-  .first { margin-top: 2px; }
-  .wide .groups { flex-wrap: wrap; gap: 2px; }
   .preset { display: flex; flex-direction: column; align-items: flex-start; width: 100%; background: none; border: 0; padding: 6px 8px; border-radius: 6px; text-align: left; }
   .preset:hover { background: var(--raised); }
   .preset b { font-weight: 500; font-size: 13px; }

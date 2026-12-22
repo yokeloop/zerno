@@ -165,6 +165,16 @@ export function createSite(opts: SiteOptions): { server: Server; store: Store } 
       const s = store.selection(sel[1]);
       return s ? send(res, 200, s) : send(res, 404, { error: "no such selection" });
     }
+    const fin = path.match(/^\/api\/selections\/([a-z0-9-]+)\/done$/);
+    if (m === "POST" && fin) {
+      const b = await json(req);
+      if (typeof b?.done !== "boolean") return send(res, 400, { error: "done is true or false" });
+      try {
+        return send(res, 200, store.finish(fin[1], b.done, now()));
+      } catch (e) {
+        return send(res, 404, { error: (e as Error).message });
+      }
+    }
     if (m === "POST" && path === "/api/decision") {
       const b = await json(req);
       if (!Number.isInteger(b?.id)) return send(res, 400, { error: "id" });

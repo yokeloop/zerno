@@ -76,6 +76,39 @@ function blurred(img: CanvasImageSource, w: number, h: number, div: number, px: 
   return c;
 }
 
+/**
+ * The light of the air, as hazeremoval finds it: among the 5 % of the frame whose darkest
+ * channel is the lightest, the mean of the brightest 5 %. In the scene light of the base.
+ */
+function ambient(img: HTMLImageElement | ImageBitmap, p: number): { light: [number, number, number]; level: number } {
+  const k = 240 / Math.max(img.width, img.height), w = Math.max(4, Math.round(img.width * k)), h = Math.max(4, Math.round(img.height * k));
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  const x = c.getContext("2d", { willReadFrequently: true })!;
+  x.drawImage(img, 0, 0, w, h);
+  const d = x.getImageData(0, 0, w, h).data;
+  const g = MODEL.grey, kp = g * Math.pow((1 - g) / g, 1 / p);
+  const table = Float32Array.from({ length: 256 }, (_, i) => {
+    const s = i / 255, y = Math.min(0.996, Math.max(1e-5, s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4)));
+    return kp * Math.pow(y / (1 - y), 1 / p);
+  });
+  const px = Array.from({ length: w * h }, (_, i) => [table[d[i * 4]], table[d[i * 4 + 1]], table[d[i * 4 + 2]]] as [number, number, number]);
+  const dark = px.map((_, i) => {
+    let m = Infinity;
+    for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
+      const X = (i % w) + a, Y = Math.floor(i / w) + b;
+      if (X >= 0 && Y >= 0 && X < w && Y < h) m = Math.min(m, ...px[Y * w + X]);
+    }
+    return m;
+  });
+  const level = [...dark].sort((a, b) => a - b)[Math.floor(dark.length * 0.95)];
+  const hazy = px.filter((_, i) => dark[i] >= level).sort((a, b) => b[0] + b[1] + b[2] - a[0] - a[1] - a[2]);
+  const top = hazy.slice(0, Math.max(1, Math.round(hazy.length * 0.05)));
+  const light = [0, 1, 2].map((i) => Math.max(1e-4, top.reduce((s, q) => s + q[i], 0) / top.length)) as [number, number, number];
+  return { light, level };
+}
+
 /** White of a black body or daylight at `k` Kelvin in linear sRGB, green at 1. */
 export function whiteOf(k: number): [number, number, number] {
   const t = Math.min(Math.max(k, 1667), 25000);
@@ -172,6 +205,8 @@ export class Engine {
   private bh = 0;
   private start: Base | null = null;
   private lastTone = "";
+  /** the light of the haze in this frame and how much of it there is */
+  private air: { light: [number, number, number]; level: number } = { light: [1, 1, 1], level: 0.1 };
   /** calibration only: change the OmaRAW values before drawing */
   tweak: ((v: Values) => Values) | null = null;
 
@@ -206,6 +241,7 @@ export class Engine {
     this.devFb = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.devFb);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.dev, 0);
+    this.air = ambient(img, start.contrast * MODEL.sigmoidPower);
     this.lastTone = "";
   }
 
@@ -279,9 +315,14 @@ export class Engine {
     gl.uniform1f(u.clarity, v.clarity * MODEL.clarity);
     gl.uniform1f(u.detail, (v.texture / 100) * MODEL.texture);
     gl.uniform1f(u.dehaze, v.dehaze * MODEL.dehaze);
-    gl.uniform1f(u.dehazeGain, MODEL.dehazeGain);
+    gl.uniform3f(u.air, ...this.air.light);
+    gl.uniform1f(u.hazeMin, Math.min(1, Math.max(1 / 1024, Math.pow(this.air.level * MODEL.hazeLevel, 1.125 * 0.2))));
     gl.uniform1f(u.chroma, (v.chroma - s.chroma) * MODEL.chroma);
-    gl.uniform1f(u.vibrance, (v.vibrance - s.vibrance) * MODEL.vibrance);
+    gl.uniform1f(u.chromaBase, s.chroma);
+    gl.uniform1f(u.vibrance0, s.vibrance);
+    gl.uniform1f(u.vibrance1, s.vibrance + (v.vibrance - s.vibrance) * MODEL.vibrance);
+    gl.uniform1f(u.saturation, v.saturation < 0 ? v.saturation : v.saturation * MODEL.saturation);
+    gl.uniform1f(u.satDark, MODEL.satDark);
     gl.uniform1f(u.lutSize, this.lutSize);
     gl.uniform1f(u.lutAmount, this.lut ? lutAmount / 100 : 0);
     gl.uniform1f(u.grey, MODEL.grey);

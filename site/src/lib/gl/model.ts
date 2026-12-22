@@ -7,6 +7,9 @@
 // 11.34 (14.82 before the second fit). Third fit the same day over 107 edits, the reservoir's
 // among them: 11.58 (11.66 before it), so the constants sit at what these models can give;
 // a better figure needs a better model, not another fit. Check it after every `site apply` (CLAUDE.md).
+// 2026-12-23: chroma, vibrance, saturation and dehaze follow the formulas of colorbalancergb and
+// hazeremoval (darktable's source, which OmaRAW is built on) in scene light: 8.71 over 267 edits,
+// and at the ends of these sliders the preview moves as far as the RAF (it moved a third before).
 export const MODEL = {
   /** display grey the tone mapper keeps in place */
   grey: 0.1845,
@@ -24,14 +27,15 @@ export const MODEL = {
   clarity: 0.7,
   /** fine detail gain at texture +100: at 1600 px OmaRAW's texture hardly shows */
   texture: 0.03,
-  /** share of the local haze taken away at strength 1 */
-  dehaze: 0.36,
-  /** brightness kept back after the haze is taken away */
-  dehazeGain: -0.4,
-  /** colour balance chroma: chroma gain per unit */
-  chroma: 0.75,
-  /** colour balance vibrance: gain on dull colours per unit */
-  vibrance: 0.75,
+  /** dehaze: share of hazeremoval's strength, and its raw level per unit of the base's scene light */
+  dehaze: 0.92,
+  hazeLevel: 0.5,
+  /** colour balance, by colorbalancergb's own formulas in scene light: 1 is the module's own strength */
+  chroma: 1,
+  vibrance: 1,
+  /** saturation above zero (below it goes to grey exactly), and the lightness it takes */
+  saturation: 1,
+  satDark: 2,
   /** vignette: light taken from (or given to) the corners at brightness ±1 */
   vignette: 1.3,
   /** where the vignette starts, in half-diagonals from the centre */

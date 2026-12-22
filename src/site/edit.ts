@@ -49,9 +49,10 @@ export interface Edit {
    * The fields below are left out while they change nothing, so an edit saved before
    * they existed is still the same text (a version is found by it).
    * `scale` 2: Highlights, Shadows, Whites and Blacks in the wide weights; without it the
-   * first, weaker ones, so an old edit keeps its look.
+   * first, weaker ones, so an old edit keeps its look. 3 (2026-12-22): stronger again, and
+   * Saturation is OmaRAW's own Saturation instead of half its Chroma.
    */
-  scale?: 2;
+  scale?: 2 | 3;
   /** Color Mixer: hue, saturation, luminance of a colour, each -100..100 */
   mixer?: Mixer;
   /** tone curves, points 0..1 in both directions: `m` for all, then red, green and blue */
@@ -84,7 +85,17 @@ export const CALIB_NAMES: Record<CalibKey, [string, string, string]> = {
 
 export type Tone = Exclude<keyof Edit, "turn" | "angle" | "crop" | "look" | "scale" | "mixer" | "curve" | "calib">;
 export const ZONE_KEYS = ["whites", "highlights", "shadows", "blacks"] as const;
-export const isZone = (k: Tone): boolean => (ZONE_KEYS as readonly string[]).includes(k);
+/** the controls whose meaning `scale` names */
+export const SCALED = [...ZONE_KEYS, "saturation"] as const;
+export const isScaled = (k: Tone): boolean => (SCALED as readonly string[]).includes(k);
+/** The same edit on the newest scale, about as strong as it was: done at the first touch of one of its controls. */
+export function rescale(e: Edit): Edit {
+  if (e.scale === 3) return e;
+  const k = e.scale === 2 ? 0.85 : 0.45;
+  const out: Edit = { ...e, scale: 3 };
+  for (const z of ZONE_KEYS) out[z] = Math.round(e[z] * k);
+  return out;
+}
 
 export interface Control {
   key: Tone;
@@ -137,6 +148,7 @@ export function normalize(x: Partial<Edit> | null | undefined): Edit {
   const e = { ...NO_EDIT, ...rest } as Edit;
   // what changes nothing is left out, the rest always in one order: the same edit is the same text
   if (scale === 2 && ZONE_KEYS.some((k) => e[k] !== 0)) e.scale = 2;
+  if (scale === 3 && SCALED.some((k) => e[k] !== 0)) e.scale = 3;
   const mix: Mixer = {};
   for (const c of COLORS) if (mixer?.[c]?.some((v) => v !== 0)) mix[c] = [...mixer[c]!];
   if (Object.keys(mix).length) e.mixer = mix;
@@ -205,8 +217,8 @@ export function checkEdit(x: any): Edit {
   }
   const e = { turn: x.turn, angle: num(x.angle, -45, 45, "angle"), crop, look } as Edit;
   for (const c of CONTROLS) e[c.key] = num(x[c.key], c.min, c.max, c.key);
-  if (x.scale !== undefined && x.scale !== 2) throw new Error("edit: scale is 2 or left out");
-  if (x.scale === 2) e.scale = 2;
+  if (x.scale !== undefined && x.scale !== 2 && x.scale !== 3) throw new Error("edit: scale is 2, 3 or left out");
+  if (x.scale) e.scale = x.scale;
   if (x.mixer) {
     e.mixer = {};
     for (const [k, v] of Object.entries(x.mixer)) {
@@ -250,28 +262,69 @@ export interface Style {
   /** the settings as text: the same settings are the same style */
   key: string;
   edit: Edit;
-  /** the frames that wear it, the last edited first */
+  /** the frames that wear it */
   ids: number[];
+  /** when a frame of the selection first wore it */
+  since: string;
+}
+
+/** The settings of an edit as text; null when there is nothing to hand on. */
+export function styleKey(e: Edit | null): string | null {
+  if (!e) return null;
+  const s = settingsOf(e);
+  return isPlain(s) ? null : JSON.stringify(s);
 }
 
 /**
- * The styles of a selection: every different set of settings its frames wear now, the
- * last used first. Nothing is saved for it: a style is there while a frame wears it, so
- * trying things on one frame leaves one style behind and not twenty. A rejected frame and
- * one with nothing but a crop give none.
+ * The styles of a selection: every different set of settings its frames wear now, in the
+ * order they were made, the first on top, so none of them jumps when it is used again
+ * (photographer, 2026-12-23). Nothing is saved for it: a style is there while a frame wears
+ * it. A rejected frame and one with nothing but a crop give none.
  */
-export function styles(frames: { id: number; flag: number; edit: Edit | null; edited?: string | null }[]): Style[] {
+export function styles(frames: { id: number; flag: number; edit: Edit | null; since?: string | null }[]): Style[] {
   const out = new Map<string, Style>();
-  const last = (f: { edited?: string | null }) => f.edited ?? "";
-  for (const f of [...frames].sort((a, b) => (last(a) < last(b) ? 1 : last(a) > last(b) ? -1 : 0))) {
-    if (!f.edit || f.flag === -1) continue;
-    const edit = settingsOf(f.edit);
-    if (isPlain(edit)) continue;
-    const key = JSON.stringify(edit), s = out.get(key);
-    if (s) s.ids.push(f.id);
-    else out.set(key, { key, edit, ids: [f.id] });
+  for (const f of frames) {
+    const key = f.flag === -1 ? null : styleKey(f.edit);
+    if (!key) continue;
+    const s = out.get(key), since = f.since ?? "9999";
+    if (!s) out.set(key, { key, edit: settingsOf(f.edit!), ids: [f.id], since });
+    else {
+      s.ids.push(f.id);
+      if (since < s.since) s.since = since;
+    }
   }
-  return [...out.values()];
+  return [...out.values()].sort((a, b) => (a.since < b.since ? -1 : a.since > b.since ? 1 : a.ids[0] - b.ids[0]));
+}
+
+const LIGHT = ["exposure", "contrast", "highlights", "shadows", "whites", "blacks"] as const;
+/** Variants of one style, the darkest first. */
+export interface Family {
+  /** the key of the style it began with */
+  key: string;
+  variants: Style[];
+}
+
+/**
+ * Styles that differ from an earlier one in one or two controls of Light and in nothing else
+ * are that style made darker or lighter, not styles of their own (photographer, 2026-12-23).
+ * `tried` are settings worn a moment ago and by no frame now: they stay as variants of a
+ * style that is there, so one can go back and forth between them.
+ */
+export function families(list: Style[], tried: Edit[] = []): Family[] {
+  const bare = (e: Edit) => JSON.stringify(normalize({ ...e, ...Object.fromEntries(LIGHT.map((k) => [k, 0])) }));
+  const out: { first: Style; bare: string; variants: Style[] }[] = [];
+  const homeOf = (e: Edit, b = bare(e)) => out.find((f) => f.bare === b && LIGHT.filter((k) => f.first.edit[k] !== e[k]).length <= 2);
+  for (const s of list) {
+    const b = bare(s.edit), home = homeOf(s.edit, b);
+    if (home) home.variants.push(s);
+    else out.push({ first: s, bare: b, variants: [s] });
+  }
+  for (const edit of tried) {
+    const key = JSON.stringify(edit), home = homeOf(edit);
+    if (home && !home.variants.some((s) => s.key === key)) home.variants.push({ key, edit, ids: [], since: "" });
+  }
+  const light = (e: Edit) => e.exposure * 100 + (e.shadows + e.highlights + e.whites + e.blacks) / 4;
+  return out.map((f) => ({ key: f.first.key, variants: f.variants.sort((a, b) => light(a.edit) - light(b.edit) || a.edit.contrast - b.edit.contrast) }));
 }
 
 /** How a control's value reads: "+0.40" for exposure, "+12" for the rest, Kelvin over the start for temp. */
@@ -344,6 +397,17 @@ const WIDE_WEIGHTS: typeof ZONE_WEIGHTS = {
 };
 
 /**
+ * The weights of scale 3 (2026-12-22): up to OmaRAW's own limit of 2 EV a zone, each slider on
+ * the tones it names. The shadows and the blacks reach the tones a dark street really has.
+ */
+const FULL_WEIGHTS: typeof ZONE_WEIGHTS = {
+  whites:     [0,   0,   0,   0,   0,   0.1, 0.5, 1.2, 2.0],
+  highlights: [0,   0,   0,   0,   0,   0.3, 1.2, 1.9, 1.9],
+  shadows:    [0.6, 1.4, 2.0, 2.0, 1.9, 1.2, 0.4, 0,   0],
+  blacks:     [2.0, 2.0, 2.0, 1.6, 0.8, 0.2, 0,   0,   0],
+};
+
+/**
  * OmaRAW's RGB curve works in scene light on a scale of its own, t = (x · scale)^(1/gamma);
  * fitted on 2026-12-22 to renders of #1984 and #3849. The photographer draws over the display's tones
  * (the histogram), so the points are carried over: a tone of the display is the scene light
@@ -384,6 +448,8 @@ export interface Values {
   dehaze: number;
   vibrance: number;
   chroma: number;
+  /** colorbalancergb.saturation_global, -1 grey .. 1 */
+  saturation: number;
   /** vignette.brightness -1..1 */
   vignette: number;
   /** grain.strength 0..100 */
@@ -402,7 +468,7 @@ const r4 = (v: number) => Math.round(v * 1e4) / 1e4;
 
 export function toOmaraw(e: Edit, b: Base): Values {
   const zones = ZONES.map((_, i) =>
-    r4(clampTo((["whites", "highlights", "shadows", "blacks"] as const).reduce((s, k) => s + ((e.scale === 2 ? WIDE_WEIGHTS : ZONE_WEIGHTS)[k][i] * e[k]) / 100, 0), -2, 2)),
+    r4(clampTo((["whites", "highlights", "shadows", "blacks"] as const).reduce((s, k) => s + ((e.scale === 3 ? FULL_WEIGHTS : e.scale === 2 ? WIDE_WEIGHTS : ZONE_WEIGHTS)[k][i] * e[k]) / 100, 0), -2, 2)),
   );
   const contrast = r4(clampTo(b.contrast * Math.pow(2, e.contrast / 100), 0.1, 10));
   const mix = (i: number, f: (v: number) => number) => COLORS.map((c) => r4(f(e.mixer?.[c]?.[i] ?? 0)));
@@ -417,7 +483,8 @@ export function toOmaraw(e: Edit, b: Base): Values {
     clarity: r4(e.clarity / 100),
     dehaze: r4(e.dehaze / 100),
     vibrance: r4(clampTo(b.vibrance + e.vibrance / 100, -1, 1)),
-    chroma: r4(clampTo(b.chroma + e.saturation / 200, -1, 1)),
+    chroma: r4(clampTo(b.chroma + (e.scale === 3 ? 0 : e.saturation / 200), -1, 1)),
+    saturation: e.scale === 3 ? r4(e.saturation / 100) : 0,
     vignette: r4(e.vignette / 100),
     grain: r4(e.grain),
     mixer: e.mixer ? { hue: mix(0, (v) => v * 0.3), sat: mix(1, (v) => 1 + v / 100), bright: mix(2, (v) => 1 + (v * 0.4) / 100) } : null,
