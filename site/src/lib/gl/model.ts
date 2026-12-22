@@ -51,10 +51,10 @@ export const MODEL = {
   /** shadows tint at the end of its slider: scene light added to red, green, blue */
   liftGreen: [-0.0458, 0.0018, -0.0079], liftMagenta: [0.02, -0.0018, 0.0058],
   /** halation: strength, reach in thousandths of the long side, the light it starts at, its colour in scene light */
-  halo: 1,
-  haloSize: 12,
-  haloFrom: 0.5,
-  haloTint: [1, 0.18, 0.03],
+  halo: 0.92,
+  haloSize: 10.8,
+  haloFrom: 0.108,
+  haloTint: [1, 0.218, 0.124],
   /** grain: amplitude at strength 100 */
   grain: 0.09,
   /** grain cell in px at 1600 px */

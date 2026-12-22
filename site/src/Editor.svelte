@@ -521,7 +521,7 @@
 {/snippet}
 
 {#snippet sliders(section: string)}
-  {#each CONTROLS.filter((c) => c.section === section && c.key !== "halation") as c (c.key)}
+  {#each CONTROLS.filter((c) => c.section === section) as c (c.key)}
     <SliderRow line={!wide} label={c.label} value={draft[c.key] ?? 0} min={c.min} max={c.max} step={c.step} track={c.track} show={showOf(c)}
       input={(v) => set(c.key, v)} commit={(v) => (set(c.key, v), commit())} />
   {/each}

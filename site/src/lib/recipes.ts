@@ -21,6 +21,8 @@ interface Recipe {
   grain: "off" | "weak small" | "strong small" | "weak large" | "strong large";
   dr: 100 | 200 | 400;
   bw?: boolean;
+  /** the film has no backing: a red glow around lights, which no camera setting gives */
+  halation?: number;
   note: string;
 }
 
@@ -39,15 +41,16 @@ function fuji(r: Recipe): Preset & { wb: number | null } {
     saturation: r.bw ? -100 : (r.color ?? 0) * 10,
     clarity: r.clarity * 8,
     grain: GRAIN[r.grain],
+    ...(r.halation ? { halation: r.halation } : {}),
     look: r.film ? { key: `fuji:${r.film}`, amount: 100 } : null,
   };
   return { name: r.name, group: "X Weekly", note: r.note, edit, wb: r.wb };
 }
 
 export const RECIPES: (Preset & { wb: number | null })[] = [
-  { name: "CineStill 400D v1", url: "https://fujixweekly.com/2023/01/17/cinestill-400d-v1-a-fujifilm-x-trans-iv-v-film-simulation-recipe/", film: "astia", wb: 6300, red: -6, blue: -3, highlight: 3, shadow: 1, color: 2, clarity: -4, grain: "strong small", dr: 200, note: "contrasty daylight cine negative, leans green-yellow; for sun" },
-  { name: "CineStill 400D v2", url: "https://fujixweekly.com/2023/01/17/cinestill-400d-v2-a-fujifilm-x-trans-iv-v-film-simulation-recipe/", film: "astia", wb: 6300, red: -2, blue: 4, highlight: -2, shadow: 0, color: 2, clarity: -4, grain: "strong small", dr: 200, note: "softer, red-purple cine negative; golden hour, shade" },
-  { name: "CineStill 800T", url: "https://fujixweekly.com/2024/04/16/cinestill-800t-fujifilm-x-trans-v-film-simulation-recipe/", film: "eterna", wb: 4100, red: -6, blue: -4, highlight: 0, shadow: 2, color: 4, clarity: -5, grain: "strong large", dr: 400, note: "cool teal tungsten film for night and street light" },
+  { name: "CineStill 400D v1", url: "https://fujixweekly.com/2023/01/17/cinestill-400d-v1-a-fujifilm-x-trans-iv-v-film-simulation-recipe/", film: "astia", wb: 6300, red: -6, blue: -3, highlight: 3, shadow: 1, color: 2, clarity: -4, grain: "strong small", dr: 200, halation: 25, note: "contrasty daylight cine negative, leans green-yellow; for sun" },
+  { name: "CineStill 400D v2", url: "https://fujixweekly.com/2023/01/17/cinestill-400d-v2-a-fujifilm-x-trans-iv-v-film-simulation-recipe/", film: "astia", wb: 6300, red: -2, blue: 4, highlight: -2, shadow: 0, color: 2, clarity: -4, grain: "strong small", dr: 200, halation: 25, note: "softer, red-purple cine negative; golden hour, shade" },
+  { name: "CineStill 800T", url: "https://fujixweekly.com/2024/04/16/cinestill-800t-fujifilm-x-trans-v-film-simulation-recipe/", film: "eterna", wb: 4100, red: -6, blue: -4, highlight: 0, shadow: 2, color: 4, clarity: -5, grain: "strong large", dr: 400, halation: 55, note: "cool teal tungsten film for night and street light" },
   { name: "Kodak Portra 400 v2", url: "https://fujixweekly.com/2022/12/16/kodak-portra-400-v2-fujifilm-x-t5-x-trans-v-film-simulation-recipe/", film: "classic chrome", wb: 5200, red: 1, blue: -6, highlight: 0, shadow: -2, color: 2, clarity: -2, grain: "strong small", dr: 400, note: "warm, soft Portra for daylight and golden hour" },
   { name: "Reggie's Portra", url: "https://fujixweekly.com/2022/06/11/fujifilm-x-trans-iv-film-simulation-recipe-reggies-portra/", film: "classic chrome", wb: null, red: 2, blue: -4, highlight: -1, shadow: -1, color: 2, clarity: 0, grain: "weak small", dr: 200, note: "warm, saturated everyday Portra" },
   { name: "Kodachrome 64", url: "https://fujixweekly.com/2022/11/28/kodachrome-64-fujifilm-x-t5-x-trans-v-film-simulation-recipe/", film: "classic chrome", wb: 5500, red: 2, blue: -5, highlight: 0, shadow: 0.5, color: 2, clarity: 3, grain: "weak small", dr: 200, note: "contrasty, crisp, warm slide film" },

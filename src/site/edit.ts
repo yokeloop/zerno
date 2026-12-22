@@ -374,7 +374,7 @@ export interface Base {
 export const NEUTRAL_BASE: Base = { temp: 5000, tint: 0, contrast: 1.5, chroma: 0, vibrance: 0 };
 
 /** How the glow of `halation` looks in OmaRAW's module: reach, red to orange, colour, from what light on. */
-export const HALATION = { scatter: 30, dye: 35, boost: 75, threshold: 45 } as const;
+export const HALATION = { scatter: 30, dye: 35, boost: 75, threshold: 20 } as const;
 
 /** OmaRAW's tone equalizer zones, darkest first: -8 EV … 0 EV. */
 export const ZONES = ["noise", "ultra_deep_blacks", "deep_blacks", "blacks", "shadows", "midtones", "highlights", "whites", "speculars"] as const;

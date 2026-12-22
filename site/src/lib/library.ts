@@ -27,6 +27,9 @@ export const LIBRARY: Preset[] = [
     ["Dust", "Vista, dry and yellow", { look: film("Agfa Vista 200", 80), temp: 400, saturation: -10, curve: fade(0.05), grain: 28 }],
   ]),
   ...group("Night", [
+    ["CineStill 800T", "cool tungsten film, red glow around the lamps", { look: film("Portra 800"), temp: -700, tint: -8, shadows: 14, highlights: -18, vibrance: 10, halation: 60, grain: 28 }],
+    ["CineStill Pushed", "the same film two stops over, black and burning", { look: film("Portra 800 Pushed"), temp: -550, tint: -6, contrast: 14, blacks: -18, vibrance: 14, halation: 90, grain: 44 }],
+    ["CineStill Warm", "lamps left yellow, a soft halo", { look: film("Portra 800"), temp: 250, shadows: 10, highlights: -22, clarity: -8, halation: 50, grain: 26 }],
     ["Neon", "deep black, colour only in the light", { look: film("Portra 800 Pushed"), blacks: -22, vibrance: 22, highlights: -18, dehaze: 6, grain: 26 }],
     ["Tungsten 800", "cool shadows, warm lamps", { look: film("Superia 800"), temp: -450, tint: -6, shadows: 14, highlights: -20, grain: 34 }],
     ["Night Bus", "green tubes, tired light", { look: film("Tension Green", 70), contrast: 10, shadows: 10, grain: 32 }],

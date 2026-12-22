@@ -492,6 +492,15 @@ test("edit: scale 3 is OmaRAW's own Saturation and full zones; older edits keep 
   }
 });
 
+test("edit: halation is left out at zero, so older edits stay the same text, and goes into OmaRAW's module", () => {
+  assert.equal(JSON.stringify(checkEdit({ ...NO_EDIT, halation: 0 })), JSON.stringify(checkEdit(NO_EDIT)));
+  const e = checkEdit({ ...NO_EDIT, halation: 60 });
+  assert.equal(describeEdit(NO_EDIT, e), "Halation +60");
+  const ops = plan(e, { exposure: 0, contrast: 1.5, chroma: 0, end: 5, orientation: 0, ownGeometry: false, at: "" }, "/tmp/x.jpg", 1600);
+  const args = ops.map((o) => o.args as unknown[] | undefined);
+  assert.deepEqual(args.filter((a) => a?.[0] === "omarawhalation").map((a) => a![1]), ["scatter", "dye", "boost", "threshold", "strength"]);
+});
+
 test("film tables: the films of site/films.json have a key of their own, apart from the camera's", () => {
   const dir = mkdtempSync(join(tmpdir(), "looks-"));
   for (const n of ["astia_sRGB--ab12.cube", "film Portra 400_sRGB--cd34.cube", "notes.txt"]) writeFileSync(join(dir, n), "");

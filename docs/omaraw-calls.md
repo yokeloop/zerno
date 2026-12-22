@@ -332,3 +332,4 @@ Colour and light, measured on 2026-12-23 (#3370 by day, #3232 by night; mean cha
 - `vibrance` ±1 and `hazeremoval.strength` ±1 are strong (colour ×2.7; −62 levels in the midtones). What looked weak was the preview.
 - `shadhi.shadows` +100 lifts the darks by 70–80 levels, about twice the nine zones of `toneequal`, with halos; `shadhi.highlights` touches only what is nearly white. The site stays with the zones, now up to their limit of 2 EV.
 - One export takes about 8 s whatever its size: plan calibration renders accordingly.
+- `omarawhalation`: `strength`, `scatter`, `dye`, `boost`, `threshold`, each 0–100. At the default threshold of 60 the glow hardly shows; at 20 it is CineStill's (measured on #3437 and #3232 on 2026-12-23).
