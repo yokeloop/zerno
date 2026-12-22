@@ -265,6 +265,7 @@ export class Engine {
       gl.uniform1f(u.mixHueK, MODEL.mixHue);
       gl.uniform1f(u.mixSatK, MODEL.mixSat);
       gl.uniform1f(u.mixBrightK, MODEL.mixBright);
+      gl.uniform1f(u.mixDarkK, MODEL.mixDark);
     }
     gl.uniformMatrix3fv(u.prim, false, primariesMatrix(v.primaries));
     const st = v.shadowTint, lift = st > 0 ? MODEL.liftMagenta : MODEL.liftGreen;

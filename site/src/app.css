@@ -5,7 +5,7 @@
   --acc: #e8b04b; --on-acc: #141414; --group: #9db4ff;
   --pick: #5fbf7a; --rej: #d0584f; --star: #e8b04b;
   --r6: 6px; --r10: 10px; --r14: 14px;
-  --font: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font: "Inter Variable", Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.4 var(--font); -webkit-font-smoothing: antialiased; }

@@ -43,8 +43,7 @@ export const SCREENS = {
 /** Runs in the page: what is on the screen as nested boxes with inline styles. */
 function snapshot() {
   const W = innerWidth, H = innerHeight, images = {};
-  const KEEP = ["display", "position", "flex-direction", "flex-wrap", "align-items", "justify-content", "gap", "flex-grow", "flex-shrink", "align-self", "margin-left", "padding-top", "padding-right", "padding-bottom", "padding-left", "border-top", "border-right", "border-bottom", "border-left", "border-radius", "background-color", "background-image", "box-shadow", "color", "font-size", "font-weight", "line-height", "letter-spacing", "text-align", "text-transform", "white-space", "text-overflow", "opacity", "object-fit", "z-index", "fill", "stroke", "stroke-width", "clip-path", "text-shadow", "font-variant-numeric"];
-  const DEF = { "flex-direction": "row", "flex-wrap": "nowrap", "align-items": "normal", "justify-content": "normal", gap: "normal", "background-color": "rgba(0, 0, 0, 0)", "background-image": "none", "box-shadow": "none", "letter-spacing": "normal", "text-align": "start", "text-transform": "none", "text-overflow": "clip", opacity: "1", "object-fit": "fill", "z-index": "auto", "clip-path": "none", "text-shadow": "none", "font-variant-numeric": "normal", "border-radius": "0px" };
+  const DEF = { "background-color": "rgba(0, 0, 0, 0)", "background-image": "none", "box-shadow": "none", "letter-spacing": "normal", "text-align": "start", "text-transform": "none", "text-overflow": "clip", opacity: "1", "object-fit": "fill", "z-index": "auto", "clip-path": "none", "text-shadow": "none", "font-variant-numeric": "normal", "border-radius": "0px" };
   const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/\{\{/g, "{ {");
   const pic = (src) => ((images[src] ??= Object.keys(images).length), `@@${images[src]}@@`);
   const px = (v) => `${Math.round(v * 100) / 100}px`;
@@ -59,12 +58,14 @@ function snapshot() {
     const tag = el.tagName.toLowerCase();
     if (tag === "option" || tag === "script" || tag === "style") return "";
     const bw = (k) => parseFloat(cs[`border${k}Width`]) || 0;
-    let s = `position: absolute; left: ${px(r.left - ox)}; top: ${px(r.top - oy)}; width: ${px(r.width)}; height: ${px(r.height)}; box-sizing: border-box`;
+    let s = `position: absolute; left: ${px(r.left - ox)}; top: ${px(r.top - oy)}; width: ${px(r.width)}; height: ${px(r.height)}; box-sizing: border-box${tag === "button" ? "; border: 0; background: none" : ""}`;
     for (const k of ["border-top", "border-right", "border-bottom", "border-left", "border-radius", "background-color", "background-image", "box-shadow", "opacity", "object-fit", "clip-path", "text-shadow", "text-overflow"]) {
       const v = cs.getPropertyValue(k);
       if (v && v !== DEF[k] && !v.startsWith("0px none") && !/^0px/.test(k.startsWith("border-") && k !== "border-radius" ? v : "x")) s += `; ${k}: ${v.replace(/"/g, "'")}`;
     }
     if (cs.overflowX !== "visible" || cs.overflowY !== "visible") s += "; overflow: hidden";
+    // a button takes nothing of its text from around it
+    if (tag === "button") up = null;
     for (const k of INHERIT) { const v = cs.getPropertyValue(k); if (!up || up.getPropertyValue(k) !== v) s += `; ${k}: ${v}`; }
     const label = el.getAttribute("aria-label");
     const a = label ? ` aria-label="${esc(label)}"` : "";
@@ -107,7 +108,7 @@ function snapshot() {
       if (b || bd || bg) inner += `<span aria-hidden="true" style="position: absolute; left: ${q.left}; top: ${q.top}; width: ${q.width}; height: ${q.height}; box-sizing: border-box; border-radius: ${q.borderRadius}${b}${bd}${bg}"></span>`;
     }
     const t = tag === "button" ? "button" : /^h[1-6]$|^p$|^nav$|^main$|^aside$|^header$|^footer$/.test(tag) ? tag : "div";
-    if (t === "button") s += "; padding: 0; font-family: inherit" + (s.includes("background-color") ? "" : "; background: none") + (/border-(top|left)/.test(s) ? "" : "; border: 0");
+    if (t === "button") s += "; padding: 0; font-family: inherit";
     else if (/^h|^p$/.test(t)) s += "; margin: 0";
     return `<${t}${a} style="${s}">${inner}</${t}>`;
   }

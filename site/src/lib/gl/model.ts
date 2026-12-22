@@ -40,7 +40,7 @@ export const MODEL = {
    * Fitted on 2026-12-22 to renders of #1984 and #3849 with one control moved at a time:
    * the mixer in Oklab, its eight hues from `mixOffset` on
    */
-  mixOffset: 24, mixWidth: 0.48, mixHue: 0.95, mixSat: 1.19, mixBright: 2.09,
+  mixOffset: 24, mixWidth: 0.48, mixHue: 0.95, mixSat: 1.19, mixBright: 2.09, mixDark: 1,
   /** calibration: what a primary's hue +0.17 rad and purity ×1.4 add to the identity, Rec. 2020, by rows */
   primHue: [[-0.0576, 0.0496, 0.0056, 0.0227, -0.038, 0.0137, -0.0286, -0.0164, 0.0407], [0.175, -0.1647, -0.0001, 0.0296, -0.0132, -0.0139, 0.0118, 0.0415, -0.0441], [-0.2219, 0.0333, 0.163, -0.0314, 0.0856, -0.0554, -0.01, -0.0117, 0.0195]],
   primPurity: [[0.0032, -0.0139, 0.0073, -0.0536, 0.041, 0.0122, -0.0226, -0.0209, 0.0163], [0.1146, -0.1169, 0.0063, 0.0258, -0.0381, 0.0125, 0.008, -0.0496, 0.0216], [0.1929, -0.0778, -0.0988, 0.0442, 0.0701, -0.1073, 0.0166, -0.0142, -0.0029]],

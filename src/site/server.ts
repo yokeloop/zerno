@@ -40,7 +40,7 @@ export function staticDir(env: NodeJS.ProcessEnv = process.env): string {
   return existsSync(near) ? near : join(HERE, "../../site/dist");
 }
 
-const TYPES: Record<string, string> = { ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".webmanifest": "application/manifest+json", ".json": "application/json; charset=utf-8", ".html": "text/html; charset=utf-8" };
+const TYPES: Record<string, string> = { ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".webmanifest": "application/manifest+json", ".json": "application/json; charset=utf-8", ".woff2": "font/woff2", ".html": "text/html; charset=utf-8" };
 
 function send(res: ServerResponse, code: number, body: unknown): void {
   const text = JSON.stringify(body);

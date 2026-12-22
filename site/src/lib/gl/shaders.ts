@@ -22,7 +22,7 @@ uniform vec3 wb;
 uniform float zoneOffset, ev, c0, c1, clarity, detail, dehaze, dehazeGain, chroma, vibrance, lutSize, lutAmount, grey;
 uniform float zones[9];
 uniform bool mixOn, curveOn, curveLinked;
-uniform float mixHue[8], mixSat[8], mixBright[8], mixOffset, mixWidth, mixHueK, mixSatK, mixBrightK;
+uniform float mixHue[8], mixSat[8], mixBright[8], mixOffset, mixWidth, mixHueK, mixSatK, mixBrightK, mixDarkK;
 uniform mat3 prim;
 uniform vec3 lift;
 uniform sampler2D curves;
@@ -68,11 +68,12 @@ vec3 mixer(vec3 x) {
     sum += w;
     dh += w * mixHue[i];
     ds += w * (pow(max(mixSat[i], 0.0), mixSatK) - 1.0);
-    db += w * log2(max(mixBright[i], 0.05));
+    float lb = log2(max(mixBright[i], 0.05));
+    db += w * lb * (lb < 0.0 ? mixDarkK : mixBrightK);
   }
   float k = min(1.0, 1.15 / sum) * smoothstep(0.0, 0.03, ch / max(lab.x, 1e-4));
   h = radians(h + k * dh * mixHueK);
-  float g = exp2(k * db * mixBrightK / 3.0);
+  float g = exp2(k * db / 3.0);
   ch *= max(0.0, 1.0 + k * ds) * g;
   vec3 lms = inverse(TO_LAB) * vec3(lab.x * g, ch * cos(h), ch * sin(h));
   return inverse(TO_LMS) * (lms * lms * lms);
