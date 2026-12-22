@@ -17,7 +17,7 @@ export const LIMITS = {
   minAspect: 4 / 5,
   maxAspect: 1.91,
   maxCaption: 2200,
-  maxHashtags: 30,
+  maxHashtags: 5, // Instagram since 2025-12-18, caption and first comment together
 };
 
 export interface FrameInfo {

@@ -46,6 +46,9 @@ Read the state before proposing anything, with read-only commands:
 - One country per post (Russia and Thailand are never mixed unless the photographer asks); a frame never repeats across posts. Filter candidates by place (day folder, date, keyword) before choosing.
 - At most one personal frame per post.
 - Captions are in English, no emoji.
+- Every post carries hashtags: at most 5 (Instagram's limit since 2025-12-18), the set chosen for that post from the series' pool (street, the place, film and the camera, the post's own theme), not one set for all; posts without them reached few people (photographer, 2026-12-22).
+- In a series the order of the frames inside each post and the order of the posts are the photographer's and are kept exactly as set; the agent proposes an order only as a first draft.
+- A named series (like «Spectrum», «Silent Voice of Asia») may mix countries when the photographer makes it one; its posts are 10 frames each and the place line of each caption names the places of its frames.
 - RAF files and all processing stay on einstein. Only final, publish-ready JPEG go to the bucket on curie. No import step uploads a RAF anywhere.
 - The review site on fermi (tailnet only) gets JPEG copies of a selection the photographer asked for — a day, a period, a theme — never the whole library: about 400 px for the grid and 1600 px on the long side for viewing and editing. The site keeps the photographer's decisions (picks, stars, crop, levels, contrast, saturation); the agent carries them into the RAF on einstein. (Photographer, 2026-12-21.)
 - The camera is never connected over USB without the photographer's word.
