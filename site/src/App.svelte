@@ -239,7 +239,8 @@
   .content { flex: 1; min-width: 0; }
   .wide .content { overflow: auto; }
   .lib { padding: 4px 12px 24px; }
-  .sels { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); max-width: 1200px; margin: 0 auto; }
+  .sels { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+  @media (min-width: 900px) { .lib { padding: 16px 24px 24px; } .sels { grid-template-columns: repeat(auto-fill, minmax(clamp(280px, 18vw, 420px), 1fr)); gap: 16px; } }
   .strip { display: flex; align-items: center; gap: 10px; margin: 0 12px 12px; padding: 10px 12px; border-radius: 12px; background: var(--panel); border: 0; width: calc(100% - 24px); text-align: left; font-size: 13px; }
   .strip .t { flex: 1; }
   .strip .muted { font-size: 12px; }

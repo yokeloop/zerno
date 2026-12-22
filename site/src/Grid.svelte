@@ -17,16 +17,15 @@
     edited: sel.frames.filter((f) => f.edit !== null).length,
   });
   const FILTERS: [keyof typeof counts, string][] = [["all", "All"], ["open", "Unmarked"], ["pick", "Picked"], ["rej", "Rejected"], ["stars", "★ 1+"], ["edited", "Edited"]];
-  // frames in the order the agent gave, cut where the place changes
+  // one run of frames in the agent's order; by place only when asked, a place then in one piece
+  let grouped = $state(localStorage.getItem("grain-by-place") === "1");
   const places = $derived.by(() => {
-    const out: { place: string; frames: Frame[] }[] = [];
-    for (const f of shown) {
-      const p = f.place || "Place not set";
-      if (out.at(-1)?.place === p) out.at(-1)!.frames.push(f);
-      else out.push({ place: p, frames: [f] });
-    }
-    return out;
+    if (!grouped) return shown.length ? [{ place: "", frames: shown }] : [];
+    const m = new Map<string, Frame[]>();
+    for (const f of shown) m.set(f.place || "Place not set", [...(m.get(f.place || "Place not set") ?? []), f]);
+    return [...m].map(([place, frames]) => ({ place, frames }));
   });
+  const day = (f: Frame) => new Date(f.captured.slice(0, 10)).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 </script>
 
 <TopBar title={sel.summary.title} sub={`${counts.all} frames · ${counts.pick} picked · ${counts.rej} rejected`} back={home} />
@@ -34,15 +33,18 @@
   {#each FILTERS as [k, t] (k)}
     <Chip on={filter === k} onclick={() => (filter = k)}>{t} {counts[k]}</Chip>
   {/each}
+  <span class="gap"></span>
+  <Chip on={grouped} onclick={() => ((grouped = !grouped), localStorage.setItem("grain-by-place", grouped ? "1" : "0"))}>By place</Chip>
 </div>
 {#if sel.summary.note}<div class="note">{sel.summary.note}</div>{/if}
 <main>
-  {#each places as g (g.place + g.frames[0].id)}
-    <div class="caps place">{g.place} · {g.frames.length}</div>
+  {#each places as g (g.place)}
+    {#if g.place}<div class="caps place">{g.place} · {g.frames.length}</div>{/if}
     <div class="grid">
       {#each g.frames as f (f.id)}
         <button class={["cell", f.flag === 1 && "pick", f.flag === -1 && "rej"]} onclick={() => open(f)}>
           <Pic frame={f} size="s" fit />
+          <span class="cap">{f.place || "Place not set"}<br />{day(f)}</span>
           <span class="marks">
             {#if f.stars}<span class="stars">{"★".repeat(f.stars)}</span>{/if}
             {#if f.group !== null}<span class="grp">≈{f.group}</span>{/if}
@@ -62,10 +64,16 @@
   .chips { display: flex; gap: 6px; padding: 10px 12px 4px; overflow-x: auto; scrollbar-width: none; }
   .chips::-webkit-scrollbar { display: none; }
   .note { color: var(--dim); font-size: 13px; padding: 2px 14px 0; }
-  main { padding: 6px 10px calc(env(safe-area-inset-bottom) + 20px); max-width: 1400px; margin: 0 auto; }
+  main { padding: 6px 10px calc(env(safe-area-inset-bottom) + 20px); }
+  .gap { flex: 1; }
+  .cap { position: absolute; inset: auto 0 0; padding: 28px 8px 20px; background: linear-gradient(transparent, rgba(0, 0, 0, .8)); font-size: 12px; line-height: 1.35; text-align: left; opacity: 0; transition: opacity .12s; pointer-events: none; }
+  @media (hover: hover) { .cell:hover .cap { opacity: 1; } }
   .place { margin: 14px 2px 6px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 4px; }
-  @media (min-width: 900px) { .grid { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 6px; } }
+  @media (min-width: 900px) {
+    .grid { grid-template-columns: repeat(auto-fill, minmax(clamp(150px, 9vw, 250px), 1fr)); gap: 6px; }
+    .chips { padding: 12px 24px 4px; } .note { padding: 4px 24px 0; } main { padding: 10px 24px 24px; }
+  }
   .cell { position: relative; aspect-ratio: 4 / 5; background: var(--panel); overflow: hidden; border-radius: 4px; border: 0; padding: 0; display: block; }
   .cell.rej :global(img) { opacity: .3; }
   .cell.pick { box-shadow: inset 0 0 0 2px var(--pick); }

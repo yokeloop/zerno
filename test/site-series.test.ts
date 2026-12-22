@@ -57,7 +57,9 @@ test("store: the order the photographer set stays, a change takes the approval b
   assert.throws(() => s.approve("silent-voice", 1, p.rev, "2026-12-21", AT), /is over/);
   s.approve("silent-voice", 1, p.rev, p.plan, AT);
   assert.deepEqual([post(s, 1).state, post(s, 1).date], ["approved", "2026-12-23"]);
-  assert.throws(() => s.approve("silent-voice", 2, post(s, 2).rev, "2026-12-23", AT), /taken by post 1/);
+  s.approve("silent-voice", 2, post(s, 2).rev, "2026-12-23", AT);
+  assert.deepEqual([post(s, 2).state, post(s, 2).date], ["approved", "2026-12-23"], "a day takes several posts");
+  s.unapprove("silent-voice", 2);
   assert.throws(() => s.approve("silent-voice", 1, p.rev, "2026-12-24", AT), /already approved for 2026-12-23/, "a stale page does not move the day");
 
   s.changePost("silent-voice", 1, { caption: post(s, 1).caption }, NOW);
@@ -139,7 +141,7 @@ test("store: a frame is in one post only and every post has ten", () => {
   s.putSeries(other, NOW);
   assert.throws(() => s.putSeries({ ...other, slug: "third", posts: [draft("Y", 5)] }, NOW), /already in/);
   assert.throws(() => s.putSeries({ ...other, posts: [{ ...draft("X", 31), frames: [31] }] }, NOW), /1 frames/);
-  assert.deepEqual(s.allSeries(AT).flatMap((x) => x.posts.map((p) => p.plan)), ["2026-12-23", "2026-12-24", "2026-12-25", "2026-12-26"], "one post a day over all series");
+  assert.deepEqual(s.allSeries(AT).flatMap((x) => x.posts.map((p) => p.plan)), ["2026-12-23", "2026-12-24", "2026-12-25", "2026-12-26"], "a post without a date gets a day of its own over all series");
 });
 
 test("server: the photographer writes without a token, the agent's routes need it", async () => {
@@ -160,7 +162,7 @@ test("server: the photographer writes without a token, the agent's routes need i
     assert.deepEqual([got.posts[0].caption, got.posts[0].frames[0].id, got.posts[0].date], ["New.", 10, null]);
     r = await send("POST", "/api/series/silent-voice/1/approve", { rev: got.posts[0].rev, date: got.posts[0].plan });
     assert.equal(((await r.json()) as any).posts[0].state, "approved");
-    assert.equal((await send("POST", "/api/series/silent-voice/2/approve", { rev: 1, date: "2026-12-23" })).status, 409);
+    assert.equal((await send("POST", "/api/series/silent-voice/2/approve", { rev: 9, date: "2026-12-23" })).status, 409);
     assert.equal((await send("PUT", "/api/series/nope/1", {})).status, 404);
     assert.equal((await send("PUT", "/api/agent/published", [{ number: "032", title: "S", date: "2026-12-12", permalink: null }], true)).status, 200);
     const all = (await (await fetch(`${url}/api/series`)).json()) as any;
@@ -245,7 +247,7 @@ test("queue: taken off, changed and approved again, the same folder carries the 
   assert.ok(p.frames.every((f) => existsSync(join(q.root, "033-silent-voice-01", f))));
 });
 
-test("queue: a run that stopped before the site heard of it is finished, a taken day and a lost render are told", async () => {
+test("queue: a run that stopped before the site heard of it is finished, a day another post holds is shared, a lost render is told", async () => {
   const s = store();
   const q = queue(s);
   s.approve("silent-voice", 1, post(s, 1).rev, "2026-12-23", AT);
@@ -258,11 +260,8 @@ test("queue: a run that stopped before the site heard of it is finished, a taken
 
   s.approve("silent-voice", 2, post(s, 2).rev, "2026-12-28", AT);
   q.bucket.set("040-other", { ...emptyPost("040", "other", null), status: "queued", publish_at: zonedToUtc("2026-12-28", "16:20") });
-  assert.equal(await runQueue(q.deps), false);
-  assert.match(q.said.at(-1)!, /taken by 040-other/);
-  q.bucket.delete("040-other");
   writeFileSync(join(q.cache, "11-r.jpg"), "a newer render");
-  await runQueue(q.deps);
+  assert.equal(await runQueue(q.deps), true);
   const p = readPost(join(q.root, "034-silent-voice-02"));
   assert.equal(readFileSync(join(q.root, "034-silent-voice-02", p.frames[0]), "utf8"), "again 11");
 });

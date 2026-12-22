@@ -78,7 +78,7 @@ What it reads:
 - the bucket prefix `posts` (`PHOTO_POST_PREFIX`);
 - `PHOTO_POST_HOST` and `PHOTO_POST_MAX_WIDTH`, as in `pnpm zerno --help`.
 
-Publishing runs from the dotfiles timer `photo-post-tick.timer` on dirac, which looks at the queue every ten minutes and publishes a post once its time has come, at most one a day. The series "Spectrum" was published in full by 2026-12-11. Switching publishing over to zerno is the artist's decision.
+Publishing runs from the dotfiles timer `photo-post-tick.timer` on dirac, which looks at the queue every ten minutes and publishes one post a run once its time has come; a day may hold several. The series "Spectrum" was published in full by 2026-12-11. Switching publishing over to zerno is the artist's decision.
 
 ### Card import
 

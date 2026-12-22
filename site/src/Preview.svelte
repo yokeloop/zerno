@@ -11,7 +11,7 @@
   const p = $derived(shown(series.slug, post));
   const grid = $derived([
     ...(pub.series ?? []).flatMap((s) => s.posts.filter((x) => x.state !== "published").map((x) => ({ x: shown(s.slug, x), s })))
-      .map(({ x, s }) => ({ key: `${s.slug}/${x.n}`, date: x.plan, src: srcOf(x.frames[0], "s"), label: nn(x.n), here: s.slug === series.slug && x.n === p.n }))
+      .map(({ x, s }) => ({ key: `${s.slug}/${x.n}`, date: `${x.plan} ${x.time}`, src: srcOf(x.frames[0], "s"), label: nn(x.n), here: s.slug === series.slug && x.n === p.n }))
       .sort((a, b) => (a.date < b.date ? 1 : -1)),
     ...pub.published.map((x) => ({ key: x.number, date: x.date, src: `/img/p${x.number}-s.jpg`, label: "", here: false })),
   ].slice(0, 21));

@@ -45,15 +45,15 @@ test("dueEntries: queued and come, oldest first; future, approved, published and
   assert.deepEqual(due.map((e) => e.dir), ["004-x", "003-x"]);
 });
 
-test("dueEntries: the minute of publish_at decides; a day takes one post; a failure waits an hour", () => {
+test("dueEntries: the minute of publish_at decides; a day takes several posts, first the earliest; a failure waits an hour", () => {
   const at = (iso: string) => new Date(iso);
   const p = () => queued("003", "2026-10-22T11:30:00Z");
   assert.deepEqual(dueEntries([p()], at("2026-10-22T11:29:59Z")), []);
   assert.deepEqual(dueEntries([p()], at("2026-10-22T11:30:00Z")).map((e) => e.dir), ["003-x"]);
   const out = queued("002", "2026-10-22T02:00:00Z", "published");
   out.post.instagram = { media_id: "m", permalink: null, container_id: null, children: [], published_at: "2026-10-22T02:00:30Z" };
-  assert.deepEqual(dueEntries([p(), out], at("2026-10-22T11:30:00Z")), [], "the day in Bangkok already has a post");
-  assert.deepEqual(dueEntries([p(), out], at("2026-10-22T17:00:00Z")).map((e) => e.dir), ["003-x"], "midnight in Bangkok opens the next day");
+  assert.deepEqual(dueEntries([p(), out], at("2026-10-22T11:30:00Z")).map((e) => e.dir), ["003-x"], "a second post on the same day");
+  assert.deepEqual(dueEntries([queued("005", "2026-10-22T11:30:00Z"), p(), queued("004", "2026-10-22T05:00:00Z")], at("2026-10-22T11:30:00Z")).map((e) => e.dir), ["004-x", "003-x", "005-x"], "the same time: the lower number first");
   const failed = p();
   failed.post.history.push({ at: "2026-10-22T11:30:20Z", event: "publish_failed" });
   assert.deepEqual(dueEntries([failed], at("2026-10-22T11:40:00Z")), []);

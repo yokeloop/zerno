@@ -101,8 +101,6 @@ export async function runQueue(deps: QueueDeps): Promise<boolean> {
             // queued by a run that stopped before it could tell the site
             await deps.settle(s.slug, p.n, { state: "queued", rev: p.rev, dir: mine[0] });
           } else {
-            const clash = [...bucket].find(([d, x]) => d !== mine?.[0] && x.status === "queued" && x.publish_at && formatLocal(x.publish_at).slice(0, 10) === p.date);
-            if (clash) throw new Error(`${p.date} is taken by ${clash[0]}`);
             const dir = buildFolder(deps, s, p);
             await deps.upload(dir);
             await deps.approve(dir);

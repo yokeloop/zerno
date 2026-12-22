@@ -457,7 +457,7 @@ export class Store {
     const taken = this.published().map((p) => p.date);
     const list = this.db.prepare("SELECT slug, title, idea, pool FROM series ORDER BY created, slug").all() as { slug: string; title: string; idea: string; pool: string }[];
     const rows = list.map((s) => (this.db.prepare("SELECT n FROM posts WHERE series = ? ORDER BY n").all(s.slug) as { n: number }[]).map((p) => this.postRow(s.slug, p.n)));
-    // one post a day over all series together
+    // a post nobody dated gets a day of its own, over all series together
     const plan = planDates(rows.flat(), taken, at);
     let k = 0;
     return list.map((s, i) => ({
@@ -563,8 +563,6 @@ export class Store {
     if (bad.length) throw new Refused(bad.join("; "));
     if (!isDate(date)) throw new Error("date is YYYY-MM-DD");
     if (date < firstDay(at, r.time)) throw new Refused(`${date} ${r.time} is over: choose another day or time`);
-    const holds = this.db.prepare("SELECT series, n FROM posts WHERE date = ? AND state <> 'draft' AND NOT (series = ? AND n = ?)").get(date, slug, n) as { series: string; n: number } | undefined;
-    if (holds || this.published().some((x) => x.date === date)) throw new Refused(`${date} is taken${holds ? ` by post ${holds.n} of ${holds.series}` : ""}: one post a day`);
     this.tx(() => {
       this.writeRow(slug, { ...r, state: "approved", date });
       this.touch(slug, at.toISOString());

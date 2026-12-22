@@ -1,12 +1,18 @@
 <script lang="ts">
   // The queue: the next post large, every planned day below it, then what is out already.
   import { nn } from "../../src/site/compose";
-  import { dayName, pub, shown, srcOf, whenName } from "./lib/posts.svelte";
+  import { bangkokNow, dayItems, dayName, pub, shown, srcOf } from "./lib/posts.svelte";
+  import Calendar from "./ui/Calendar.svelte";
   import PostState from "./ui/PostState.svelte";
   let { go }: { go: (to: string) => void } = $props();
+  const items = $derived(dayItems());
   const plan = $derived(
-    (pub.series ?? []).flatMap((s) => s.posts.filter((p) => p.state !== "published").map((p) => ({ s, p: shown(s.slug, p) }))).sort((a, b) => (a.p.plan < b.p.plan ? -1 : 1)),
+    items.filter((i) => i.slug).map((i) => {
+      const s = pub.series!.find((x) => x.slug === i.slug)!;
+      return { s, out: i.out, p: shown(s.slug, s.posts.find((x) => x.n === i.n)!) };
+    }),
   );
+  let day = $state(bangkokNow()[0]);
   const next = $derived(plan.find((x) => x.p.state === "queued"));
   const note = (p: (typeof plan)[number]["p"]) =>
     p.off ? "The agent takes it off on its next run" : p.state === "queued" ? "In the bucket, the timer publishes it" : p.state === "approved" ? "Approved, tell the agent to queue it" : "Draft, only planned";
@@ -14,28 +20,31 @@
 </script>
 
 <main>
-  <p class="lead">One post a day, Bangkok time</p>
+  <p class="lead">Bangkok time. Posts of the same time leave ten minutes apart.</p>
+  <div class="two"><div class="plan">
   {#if next}
     <button class="next" onclick={() => go(`/albums/${next.s.slug}/${next.p.n}`)}>
       <img src={srcOf(next.p.frames[0], "s")} alt="" />
-      <span><small>Next · {whenName(next.p)}</small><b>{next.s.title} · {nn(next.p.n)}</b><i>{next.p.name} · {next.p.frames.length} frames · {next.p.tags.length} tags</i></span>
+      <span><small>Next · {dayName(next.p.plan)}, {next.out}</small><b>{next.s.title} · {nn(next.p.n)}</b><i>{next.p.name} · {next.p.frames.length} frames · {next.p.tags.length} tags</i></span>
     </button>
   {/if}
-  {#each plan as { s, p } (`${s.slug}/${p.n}`)}
-    {@const [wd, d, m] = parts(p.plan)}
+  {#each plan as { s, p, out } (`${s.slug}/${p.n}`)}
+    {const [wd, d, m] = $derived(parts(p.plan))}
     <button class="row" onclick={() => go(`/albums/${s.slug}/${p.n}`)}>
       <span class="date"><small>{wd}</small><b>{d}</b><small>{m}</small></span>
       <img src={srcOf(p.frames[0], "s")} alt="" />
-      <span class="t"><b>{s.title} · {nn(p.n)}</b><i>{p.name}</i><i>{p.time} · {note(p)}</i></span>
+      <span class="t"><b>{s.title} · {nn(p.n)}</b><i>{p.name}</i><i>{out} · {note(p)}</i></span>
       <PostState state={p.state} off={p.off} />
     </button>
   {:else}
     {#if pub.series}<p class="none">Nothing planned. Posts you approve in Albums come here with their day.</p>{/if}
   {/each}
-  {#if pub.published.length}
+  </div><div class="side">
+  {#if pub.series}<Calendar date={day} {items} today={bangkokNow()[0]} pick={(d) => (day = d)} open={(i) => i.slug && go(`/albums/${i.slug}/${i.n}`)} />{/if}
+  {#if pub.published.length}<div>
     <h2>Published</h2>
     {#each pub.published as x (x.number)}
-      {@const [wd, d, m] = parts(x.date)}
+      {const [wd, d, m] = $derived(parts(x.date))}
       <a class="row" href={x.permalink} target="_blank" rel="noreferrer">
         <span class="date"><small>{wd}</small><b>{d}</b><small>{m}</small></span>
         <img src="/img/p{x.number}-s.jpg" alt="" loading="lazy" />
@@ -43,11 +52,16 @@
         <PostState state="published" />
       </a>
     {/each}
-  {/if}
+  </div>{/if}
+  </div></div>
 </main>
 
 <style>
-  main { padding: 0 14px 24px; max-width: 760px; margin: 0 auto; }
+  main { padding: 0 14px 24px; }
+  .two { display: flex; flex-direction: column; gap: 20px; }
+  @media (min-width: 900px) { main { padding: 12px 24px 24px; } .two { max-width: 760px; } }
+  @media (min-width: 1180px) { .two { max-width: 1500px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(360px, 460px); gap: 40px; align-items: start; } }
+  @media (min-width: 1900px) { .two { max-width: none; grid-template-columns: minmax(0, 1fr) 460px 460px; } .side { display: contents; } .side h2 { margin-top: 0; } }
   .lead { font-size: 13px; color: var(--dim); margin: 6px 4px 14px; }
   .next { width: 100%; border-radius: 16px; background: #1a1712; border: 1px solid #3a2f1a; padding: 14px; display: flex; gap: 12px; align-items: center; text-align: left; margin-bottom: 10px; }
   .next img { flex: none; width: 64px; height: 80px; object-fit: cover; border-radius: 6px; }

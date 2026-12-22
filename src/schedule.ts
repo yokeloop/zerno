@@ -67,11 +67,10 @@ export function isDue(post: Post, at: Date): boolean {
   return when <= at.getTime();
 }
 
-// oldest publish_at first; the number breaks a tie. One post a day in
-// Asia/Bangkok: nothing is due on a day that already has one
+// oldest publish_at first; the number breaks a tie. A day takes as many posts as
+// the photographer gave it: a run publishes one, so posts of one and the same
+// time go out ten minutes apart
 export function dueEntries(entries: Entry[], at: Date): Entry[] {
-  const day = (iso: string) => formatLocal(iso).slice(0, 10);
-  if (entries.some((e) => e.post.instagram?.published_at && day(e.post.instagram.published_at) === day(at.toISOString()))) return [];
   return entries
     .filter((e) => isDue(e.post, at))
     .sort((a, b) => Date.parse(String(a.post.publish_at)) - Date.parse(String(b.post.publish_at)) || a.dir.localeCompare(b.dir));

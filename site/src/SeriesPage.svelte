@@ -21,6 +21,7 @@
   }
 </script>
 
+<div class="page">
 <TopBar title="Series" back={() => go("/albums")}>
   {#snippet actions()}<Button kind="ghost" small onclick={() => (ordering = !ordering)}>{ordering ? "Done" : "Order"}</Button>{/snippet}
 </TopBar>
@@ -59,9 +60,19 @@
   <Button onclick={() => go("/queue")}>Queue</Button>
   {#if next}<Button kind="primary" onclick={() => go(`/albums/${series.slug}/${next.n}`)}>Continue with {nn(next.n)}</Button>{/if}
 </footer>
+</div>
 
 <style>
-  main { padding: 10px 14px 20px; max-width: 760px; margin: 0 auto; }
+  .page { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; }
+  main { width: 100%; flex: 1; padding: 10px 14px 20px; max-width: 760px; margin: 0 auto; }
+  @media (min-width: 900px) {
+    main { padding: 20px 24px; max-width: none; margin: 0; width: 100%; flex: 1; }
+    .idea { max-width: 70ch; }
+    .list { display: grid !important; grid-template-columns: repeat(auto-fill, minmax(clamp(400px, 26vw, 640px), 1fr)); gap: 14px !important; }
+    .cover { width: 104px !important; height: 130px !important; }
+    .rest img { width: 32px !important; height: 40px !important; }
+    footer { padding-left: 24px !important; } footer :global(.b) { flex: none !important; }
+  }
   .k { font-size: 12px; color: var(--acc); font-weight: 600; }
   h1 { margin: 4px 0 0; font-size: 28px; line-height: 1.1; letter-spacing: -.01em; }
   .idea { margin: 8px 0 0; font-size: 14px; line-height: 1.45; color: #cfcfcf; }

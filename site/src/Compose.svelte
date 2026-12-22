@@ -4,8 +4,9 @@
   // desktop); held over another post it trades places with a frame there. The approval on
   // this screen is the photographer's word before the queue: it names the day and the time it shows.
   import { cleanTag, countTags, firstLine, MAX_TAGS, nn, problems, type SeriesPost } from "../../src/site/compose";
-  import { act, change, dayName, pub, shown, srcOf, tenMinutes, whenName, type Series } from "./lib/posts.svelte";
+  import { act, bangkokNow, change, dayItems, dayName, pub, shown, srcOf, whenName, type Series } from "./lib/posts.svelte";
   import Button from "./ui/Button.svelte";
+  import Calendar from "./ui/Calendar.svelte";
   import InstaPost from "./ui/InstaPost.svelte";
   import PostState from "./ui/PostState.svelte";
   import TopBar from "./ui/TopBar.svelte";
@@ -22,6 +23,18 @@
   const here = $derived(held?.n === p.n ? p.frames.findIndex((f) => f.id === held.id) : -1);
   let busy = $state(false);
   let own = $state("");
+
+  // the calendar is folded on the phone, open where there is room
+  let dating = $state(innerWidth >= 900);
+  let clock = $state(bangkokNow());
+  $effect(() => {
+    const t = setInterval(() => (clock = bangkokNow()), 30000);
+    return () => clearInterval(t);
+  });
+  const items = $derived(dayItems(slug, p.n));
+  const others = $derived(items.filter((x) => x.date === p.plan && !x.here));
+  const mine = $derived(items.find((x) => x.here));
+  const shared = $derived(others.length ? `${others.length} more ${others.length === 1 ? "post" : "posts"} that day${others.some((x) => x.out) ? `: ${others.map((x) => x.out).filter(Boolean).join(", ")}` : ""}${mine && mine.out !== p.time ? ` · this one leaves at ${mine.out}` : ""}` : "");
 
   const to = (n: number) => go(`/albums/${slug}/${n}`, true);
 
@@ -57,6 +70,7 @@
   const text = (k: "name" | "caption" | "place") => (e: Event) => change(slug, p.n, { [k]: (e.currentTarget as HTMLInputElement).value }, 700);
 </script>
 
+<div class="page">
 <TopBar title="Post {nn(p.n)} · {p.name || 'Untitled'}" sub={`${series.title} · ${unsaved ? (pub.offline ? "not saved, the site does not answer" : "saving…") : p.state}`} back={() => go(`/albums/${slug}`)}>
   {#snippet actions()}<span class="pv"><Button small onclick={() => go(`/albums/${slug}/${p.n}/preview`)}>Preview</Button></span>{/snippet}
 </TopBar>
@@ -71,13 +85,14 @@
     {/each}
   </aside>
 
+  <div class="center">
   <main>
     {#if pub.error}<button class="err" onclick={() => (pub.error = "")}>{pub.error}</button>{/if}
     <nav class="nums" aria-label="Posts of the series">
       {#each series.posts as x (x.n)}<button class={[x.n === p.n && "on"]} onclick={() => to(x.n)}>{nn(x.n)}</button>{/each}
     </nav>
 
-    <section>
+    <section class="order">
       <div class="h"><b>Order</b><span>{locked ? "Off the queue first to change it" : !held ? "Tap a frame, then its new place" : here >= 0 ? `Frame ${here + 1}: tap its new place, or another post` : `Tap the frame that trades places with one from ${nn(held.n)}`}</span></div>
       <div class="frames">
         {#each p.frames as f, i (f.id)}
@@ -93,8 +108,11 @@
     </section>
 
     <section class="day">
-      <label>Day<input type="date" value={p.plan} disabled={locked} onchange={(e) => e.currentTarget.value && change(slug, p.n, { date: e.currentTarget.value })} /></label>
-      <label>Bangkok time<input type="time" step="600" value={p.time} disabled={locked} onchange={(e) => e.currentTarget.value && change(slug, p.n, { time: (e.currentTarget.value = tenMinutes(e.currentTarget.value)) })} /></label>
+      <button class="when" onclick={() => (dating = !dating)} aria-expanded={dating}><span><small>Goes out</small><b>{whenName(p)}</b></span><i>{!p.date && p.state === "draft" ? "proposed" : ""} {dating ? "▴" : "▾"}</i></button>
+      {#if dating}
+        <Calendar date={p.plan} time={p.time} {items} today={clock[0]} now={clock[1]} {locked}
+          pick={(date, time) => change(slug, p.n, time ? { date, time } : { date })} setTime={(time) => change(slug, p.n, p.date ? { time } : { time, date: p.plan })} open={(i) => i.slug && go(`/albums/${i.slug}/${i.n}`)} />
+      {/if}
       {#if p.permalink}<a class="link" href={p.permalink} target="_blank" rel="noreferrer">Open on Instagram</a>{/if}
     </section>
 
@@ -104,7 +122,7 @@
       <label>Place<input value={p.place} oninput={text("place")} disabled={locked} maxlength="200" /></label>
     </section>
 
-    <section>
+    <section class="hash">
       <div class="h"><b>Hashtags</b><span class={["cnt", used >= MAX_TAGS && "full"]}>{used} / {MAX_TAGS}</span></div>
       <div class="tags">
         {#each p.tags as t (t)}<button class="tag" disabled={locked} onclick={() => change(slug, p.n, { tags: p.tags.filter((x) => x !== t) })} aria-label="Remove {t}">{t}{#if !locked}<i>×</i>{/if}</button>{/each}
@@ -120,10 +138,6 @@
 
     {#if p.state === "draft" && bad.length}<ul class="bad">{#each bad as b (b)}<li>{b}</li>{/each}</ul>{/if}
   </main>
-
-  <aside class="ig"><div class="cap"><b>As on Instagram</b></div><div class="phone">{#key p.n}<InstaPost title={series.title} post={p} />{/key}</div></aside>
-</div>
-
 <footer>
   {#if p.state === "published"}
     <span class="note">Published {dayName(p.plan)}</span>
@@ -134,13 +148,22 @@
     <span class="note">Approved for {whenName(p)} · tell the agent to queue it</span>
     <Button disabled={busy} onclick={() => run(`${p.n}/unapprove`)}>Undo</Button>
   {:else}
+    <span class="note">{shared}</span>
     <Button kind="primary" disabled={busy || bad.length > 0} onclick={approve}>Approve for {whenName(p)}</Button>
   {/if}
 </footer>
+  </div>
+
+  <aside class="ig"><div class="cap"><b>As on Instagram</b></div><div class="phone">{#key p.n}<InstaPost title={series.title} post={p} />{/key}</div></aside>
+</div>
+
+</div>
 
 <style>
-  .cols { display: flex; align-items: flex-start; }
-  main { flex: 1; min-width: 0; max-width: 808px; padding: 12px 14px 20px; display: flex; flex-direction: column; gap: 18px; }
+  .page { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; }
+  .cols { flex: 1; display: flex; }
+  .center { flex: 1; min-width: 0; display: flex; flex-direction: column; container-type: inline-size; }
+  main { flex: 1; padding: 12px 14px 20px; display: flex; flex-direction: column; gap: 18px; }
   .posts, .ig { display: none; }
   .h { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 13px; }
   .h b { font-weight: 600; }
@@ -173,22 +196,41 @@
   .tag.add:disabled { color: var(--faint); }
   main .own { height: 34px; width: 130px; border-radius: 17px; border-style: dashed; padding: 0 12px; font-size: 16px; background: none; }
   .small { font-size: 12px; color: var(--dim); margin-top: 12px; }
-  .day { display: flex; align-items: flex-end; gap: 14px; }
-  .day label { flex: 1; max-width: 200px; }
+  .day { display: flex; flex-direction: column; gap: 8px; }
+  .when { display: flex; justify-content: space-between; align-items: center; gap: 10px; border: 1px solid #333; background: #161616; border-radius: 10px; padding: 8px 12px; text-align: left; max-width: 460px; }
+  .when small { display: block; font-size: 12px; color: var(--dim); }
+  .when b { font-size: 16px; font-weight: 600; }
+  .when i { font-style: normal; font-size: 12px; color: var(--dim); }
   .link { color: #a8c7fa; font-size: 14px; padding-bottom: 12px; }
   .bad { margin: 0; padding: 10px 12px 10px 28px; border-radius: 10px; background: #1a1712; color: var(--acc); font-size: 13px; }
   .err { border: 1px solid var(--rej); color: var(--rej); background: none; border-radius: 10px; padding: 10px 12px; text-align: left; font-size: 13px; }
   footer { position: sticky; bottom: 0; z-index: 4; display: flex; gap: 10px; align-items: center; padding: 12px 14px calc(env(safe-area-inset-bottom) + 12px); border-top: 1px solid var(--hair); background: var(--bg); }
   footer :global(.primary) { flex: 1; }
   .note { flex: 1; font-size: 13px; color: var(--dim); }
-  @media (min-width: 900px) {
+  /* the screen follows the room the middle column has, not the window */
+  @container (min-width: 620px) {
     main { padding: 20px 24px; }
     .frames { gap: 8px; }
+    footer { padding-left: 24px; padding-right: 24px; }
     footer :global(.primary) { flex: none; min-width: 280px; margin-left: auto; }
+  }
+  @container (min-width: 760px) {
+    main { display: grid; grid-template-columns: minmax(320px, 400px) minmax(0, 1fr); grid-template-rows: auto auto 1fr; gap: 24px 28px; align-content: start; }
+    main > :global(*) { grid-column: 1 / -1; }
+    main > .day { grid-column: 1; grid-row: span 3; }
+    main > .fields, main > .hash, main > .bad { grid-column: 2; align-self: start; }
+  }
+  @container (min-width: 1300px) {
+    main { grid-template-columns: minmax(0, 1.5fr) 380px minmax(320px, 1fr); }
+    .frames { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    main > .order { grid-column: 1; grid-row: 1 / span 4; }
+    main > .day { grid-column: 2; grid-row: 1 / span 4; }
+    main > .fields, main > .hash, main > .bad { grid-column: 3; }
+    main > .err { grid-row: auto; }
   }
   @media (min-width: 1180px) {
     .nums { display: none; }
-    .posts { display: flex; flex: 0 0 230px; flex-direction: column; gap: 4px; padding: 16px 10px; border-right: 1px solid var(--hair); align-self: stretch; }
+    .posts { display: flex; flex: 0 0 230px; flex-direction: column; gap: 4px; padding: 16px 10px; border-right: 1px solid var(--hair); position: sticky; top: 52px; align-self: flex-start; height: calc(100dvh - 52px); overflow: auto; }
     .pr { display: flex; gap: 10px; align-items: center; padding: 8px; border-radius: 10px; border: 0; background: none; text-align: left; }
     .pr.on { background: #1f1f1f; }
     .pr img { flex: none; width: 44px; height: 55px; object-fit: cover; border-radius: 4px; }
@@ -198,8 +240,9 @@
   }
   @media (min-width: 1380px) {
     .pv { display: none; }
-    .ig { display: flex; flex: 0 0 380px; flex-direction: column; gap: 10px; padding: 20px; margin-left: auto; border-left: 1px solid var(--hair); background: #0a0a0a; align-self: stretch; }
+    .ig { display: flex; flex: 0 0 380px; flex-direction: column; gap: 10px; padding: 20px; border-left: 1px solid var(--hair); background: #0a0a0a; align-self: stretch; }
     .cap { font-size: 13px; }
     .phone { border-radius: 26px; border: 1px solid #2a2a2a; overflow: hidden; }
   }
+  @media (min-width: 1380px) { .phone { position: sticky; top: 60px; } }
 </style>

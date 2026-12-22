@@ -3,7 +3,7 @@
 // <prefix>/*/post.json, take the oldest queued post dated today or earlier,
 // hold it with a <prefix>/<post>/.publishing marker, publish it by its public
 // frame URLs and write post.json back after every step. At most one post per
-// run; Instagram allows 25 a day, the queue is one a day.
+// run; Instagram allows 25 a day, the photographer sets the day and time of each post.
 
 import type { Ig } from "./instagram.ts";
 import { addEvent, normalize, POST_DIR_RE, type Post } from "./post.ts";

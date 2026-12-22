@@ -1,7 +1,7 @@
 // The series and their posts on the page. What the photographer types or moves shows at once
 // and waits in `dirty` (kept in localStorage) until the site has it; writes go out one after
 // another, and an approval goes only after everything before it was saved.
-import type { PostFrame, Published, Series, SeriesPost } from "../../../src/site/compose";
+import { nn, type PostFrame, type PostState, type Published, type Series, type SeriesPost } from "../../../src/site/compose";
 
 export type { PostFrame, Published, Series, SeriesPost };
 export type Change = { name?: string; caption?: string; place?: string; tags?: string[]; frames?: number[]; date?: string | null; time?: string };
@@ -137,5 +137,60 @@ const DAY = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric",
 export const dayName = (d: string): string => DAY.format(new Date(d));
 /** "Wed, 23 Dec, 16:20" */
 export const whenName = (p: { plan: string; time: string }): string => `${dayName(p.plan)}, ${p.time}`;
-/** The timer looks every ten minutes: 16:27 is 16:20. */
-export const tenMinutes = (t: string): string => `${t.slice(0, 4)}0`;
+
+/** A post on a day of the calendar. */
+export interface DayItem {
+  key: string;
+  date: string;
+  /** when it is set to go out, "" for a published one */
+  time: string;
+  /** when it really goes out: posts of one time leave ten minutes apart */
+  out: string;
+  label: string;
+  state: PostState;
+  /** the day is only proposed, the photographer has not chosen it */
+  planned: boolean;
+  src: string;
+  slug: string;
+  n: number;
+  here: boolean;
+}
+
+const plus10 = (t: string): string => {
+  const m = (Number(t.slice(0, 2)) * 60 + Number(t.slice(3)) + 10) % 1440;
+  return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+};
+
+/** Every post of every series and what is out already, in the order it leaves. */
+export function dayItems(slug = "", n = 0): DayItem[] {
+  const list = (pub.series ?? []).flatMap((s) =>
+    s.posts.map((x) => shown(s.slug, x)).filter((p) => p.state !== "published").map((p) => ({
+      p, key: `${s.slug}/${p.n}`, date: p.plan, time: p.time, out: p.time, label: `${s.title} · ${nn(p.n)} · ${p.name || "Untitled"}`, state: p.state,
+      planned: p.state === "draft" && !p.date, src: srcOf(p.frames[0], "s"), slug: s.slug, n: p.n, here: s.slug === slug && p.n === n,
+    })),
+  );
+  // the folder number breaks a tie, as the publisher does it; posts not queued yet follow
+  list.sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`) || (a.p.dir ?? "999").localeCompare(b.p.dir ?? "999"));
+  for (let i = 1; i < list.length; i++) if (list[i].date === list[i - 1].date && list[i].out <= list[i - 1].out) list[i].out = plus10(list[i - 1].out);
+  const past = pub.published.map((x): DayItem => ({ key: x.number, date: x.date, time: "", out: "", label: x.title, state: "published", planned: false, src: `/img/p${x.number}-s.jpg`, slug: "", n: 0, here: false }));
+  return [...past, ...list.map(({ p, ...x }) => x)];
+}
+
+/** Now in Bangkok: ["2026-12-22", "14:31"]. */
+export const bangkokNow = (at = Date.now()): [string, string] => {
+  const t = new Date(at + 7 * 3_600_000).toISOString();
+  return [t.slice(0, 10), t.slice(11, 16)];
+};
+/** The next ten-minute slot of today after `now`, null when the day has none left. */
+export function nextSlot(now: string): string | null {
+  const t = plus10(`${now.slice(0, 4)}0`);
+  return t === "00:00" ? null : t;
+}
+export const addMonth = (m: string, d: number): string => new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5)) - 1 + d, 1)).toISOString().slice(0, 7);
+export const monthName = (m: string): string => new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${m}-01`));
+/** The weeks of a month, Monday first, with the days around it that fill them. */
+export function monthDays(m: string): string[] {
+  const first = Date.parse(`${m}-01`), lead = (new Date(first).getUTCDay() + 6) % 7;
+  const len = new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5)), 0)).getUTCDate();
+  return Array.from({ length: Math.ceil((lead + len) / 7) * 7 }, (_, i) => new Date(first + (i - lead) * 86_400_000).toISOString().slice(0, 10));
+}

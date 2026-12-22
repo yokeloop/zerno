@@ -28,6 +28,7 @@
 
 <style>
   main { padding: 4px 14px 24px; display: grid; gap: 12px; max-width: 760px; margin: 0 auto; }
+  @media (min-width: 900px) { main:not(.empty) { padding: 16px 24px 24px; max-width: none; margin: 0; grid-template-columns: repeat(auto-fill, minmax(clamp(380px, 26vw, 620px), 1fr)); gap: 16px; align-items: start; } }
   .card { background: var(--panel); border: 0; border-radius: var(--r14); overflow: hidden; padding: 0 0 12px; text-align: left; display: flex; flex-direction: column; gap: 3px; }
   .card b { font-size: 17px; font-weight: 600; padding: 9px 12px 0; }
   .covers { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; }

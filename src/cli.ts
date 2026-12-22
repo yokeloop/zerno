@@ -132,7 +132,7 @@ Posts approved and queued: status and time (Asia/Bangkok) locally and in the buc
   tick: `zerno tick [--dry-run]
 
 For a timer on a machine without the post folders: reads the bucket only. Takes the oldest queued
-post whose publish_at has come (one a day in Asia/Bangkok, a failed one again after an hour; none — exits 0 silently), sets the marker
+post whose publish_at has come (one a run, the earliest first, a failed one again after an hour; none — exits 0 silently), sets the marker
 <post>/.publishing (another run younger than 30 minutes — wait), publishes by the public URLs
 of the frames and writes post.json back to the bucket after every step. Late by more than 36 hours —
 publishes and says so. A refused check — status approved and tick_refused in history;
