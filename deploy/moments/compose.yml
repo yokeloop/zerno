@@ -1,0 +1,46 @@
+# Family albums for the relatives, open to the internet behind a password: Dokploy
+# compose stack "moments" in project "zerno" on fermi. Its own container and folder,
+# no access to the review site or its data. Code /srv/zerno-moments/app (copied by
+# `pnpm zerno moments deploy`), albums /srv/zerno-moments/data (`zerno moments push`),
+# both read-only here. The name comes from the wildcard record of x9b.dev.
+# /srv/zerno-moments/secret signs the visitors' cookies: made on fermi, mode 600.
+services:
+  moments:
+    image: node:26-alpine
+    user: "1000:1000"
+    working_dir: /app
+    command: ["node", "--experimental-strip-types", "--no-warnings", "server.ts"]
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    environment:
+      ZERNO_MOMENTS_DATA: /data
+      PORT: "8080"
+    volumes:
+      - /srv/zerno-moments/app:/app:ro
+      - /srv/zerno-moments/data:/data:ro
+      - /srv/zerno-moments/secret:/secret:ro
+    networks: [dokploy-network]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+      start_interval: 2s
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=dokploy-network
+      - traefik.http.middlewares.zerno-moments-https.redirectscheme.scheme=https
+      - traefik.http.routers.zerno-moments-web.rule=Host(`moments.x9b.dev`)
+      - traefik.http.routers.zerno-moments-web.entrypoints=web
+      - traefik.http.routers.zerno-moments-web.middlewares=zerno-moments-https
+      - traefik.http.routers.zerno-moments.rule=Host(`moments.x9b.dev`)
+      - traefik.http.routers.zerno-moments.entrypoints=websecure
+      - traefik.http.routers.zerno-moments.tls.certresolver=letsencrypt
+      - traefik.http.services.zerno-moments.loadbalancer.server.port=8080
+networks:
+  dokploy-network:
+    external: true

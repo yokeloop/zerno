@@ -1,0 +1,174 @@
+// moments: family albums on the open internet, each behind its own password. It knows
+// nothing of grain: only the finished JPEG that `pnpm zerno moments push` copied into
+// its folder are here, and it reads them, never writes. No dependencies beyond node.
+//
+//   ZERNO_MOMENTS_DATA    folder with one folder per album: album.json, auth.json, s/, m/, full/, *.zip
+//   ZERNO_MOMENTS_SECRET  file with the key that signs the visitors' cookies (default /secret)
+//   PORT                  default 8080
+
+import { createHmac, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
+import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+export interface Photo {
+  /** file name in s/, m/ and full/ */
+  file: string;
+  w: number;
+  h: number;
+  /** local time of the shot, 2026-10-23T13:44:44 */
+  taken: string;
+}
+export interface Album {
+  title: string;
+  /** the days of the album in order */
+  days: { date: string; place: string; photos: Photo[] }[];
+  zips: { full?: number; screen?: number };
+}
+export interface Auth {
+  salt: string;
+  hash: string;
+}
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const SLUG = /^[a-z0-9][a-z0-9-]{0,40}$/;
+const FILE = /^[A-Za-z0-9-]+\.jpg$/;
+const DAYS = 60;
+const TRIES = 10;
+const WINDOW = 15 * 60_000;
+
+const derive = (password: string, salt: string): Promise<Buffer> => new Promise((ok, no) => scrypt(password.normalize("NFKC").trim(), salt, 32, (e, k) => (e ? no(e) : ok(k))));
+
+export async function makeAuth(password: string): Promise<Auth> {
+  const salt = randomBytes(16).toString("hex");
+  return { salt, hash: (await derive(password, salt)).toString("hex") };
+}
+
+const HEADERS = {
+  "x-robots-tag": "noindex, nofollow, noarchive",
+  "referrer-policy": "no-referrer",
+  "x-content-type-options": "nosniff",
+  "strict-transport-security": "max-age=31536000",
+  "content-security-policy": "default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+};
+
+export function createMoments(opts: { data: string; secret: string; now?: () => number }): Server {
+  if (!opts.secret || opts.secret.length < 32) throw new Error("the cookie key is 32 characters or more");
+  const clock = opts.now ?? Date.now;
+  const page = (f: string) => readFileSync(join(HERE, "page", f));
+  const read = <T,>(slug: string, f: string): T | null => {
+    const p = join(opts.data, slug, f);
+    return SLUG.test(slug) && existsSync(p) ? (JSON.parse(readFileSync(p, "utf8")) as T) : null;
+  };
+
+  // the cookie names the album and dies with its password: the hash is part of what is signed
+  const sign = (slug: string, until: number, auth: Auth) => createHmac("sha256", opts.secret).update(`${slug}|${until}|${auth.hash}`).digest("hex");
+  function allowed(req: IncomingMessage, slug: string, auth: Auth | null): boolean {
+    const c = (req.headers.cookie ?? "").split(/;\s*/).find((x) => x.startsWith("moments="))?.slice(8).split(".");
+    if (!auth || !c || c.length !== 2 || !/^\d+$/.test(c[0]) || Number(c[0]) < clock()) return false;
+    const want = Buffer.from(sign(slug, Number(c[0]), auth)), got = Buffer.from(c[1]);
+    return want.length === got.length && timingSafeEqual(want, got);
+  }
+
+  // ten wrong passwords in a quarter of an hour from one address, then a pause
+  const wrong = new Map<string, number[]>();
+  const recent = (ip: string) => (wrong.get(ip) ?? []).filter((t) => t > clock() - WINDOW);
+  // Traefik writes the address it saw into X-Real-Ip itself
+  const ipOf = (req: IncomingMessage) => String(req.headers["x-real-ip"] ?? req.socket.remoteAddress ?? "");
+  // one password at a time: scrypt is slow on purpose
+  let queue: Promise<unknown> = Promise.resolve();
+  let waiting = 0;
+
+  function answer(res: ServerResponse, code: number, type: string, body: string | Buffer, more: Record<string, string> = {}): void {
+    res.writeHead(code, { ...HEADERS, "content-type": type, "cache-control": "no-store", ...more });
+    res.end(body);
+  }
+  const html = (res: ServerResponse, code: number, f: string, note = "") => answer(res, code, "text/html; charset=utf-8", page(f).toString("utf8").replace("<!--note-->", note));
+
+  function file(req: IncomingMessage, res: ServerResponse, path: string, type: string, as?: string): void {
+    if (!existsSync(path)) return answer(res, 404, "text/plain", "not found");
+    const size = statSync(path).size;
+    const head: Record<string, string> = { ...HEADERS, "content-type": type, "accept-ranges": "bytes", "cache-control": as ? "no-store" : "private, max-age=86400" };
+    if (as) head["content-disposition"] = `attachment; filename="${as}"`;
+    const r = (req.headers.range ?? "").match(/^bytes=(\d*)-(\d*)$/);
+    let from = 0, to = size - 1, code = 200;
+    if (r && (r[1] || r[2])) {
+      from = r[1] ? Number(r[1]) : Math.max(0, size - Number(r[2]));
+      to = r[1] && r[2] ? Math.min(Number(r[2]), size - 1) : size - 1;
+      if (from > to) return answer(res, 416, "text/plain", "", { "content-range": `bytes */${size}` });
+      code = 206;
+      head["content-range"] = `bytes ${from}-${to}/${size}`;
+    }
+    res.writeHead(code, { ...head, "content-length": String(to - from + 1) });
+    if (req.method === "HEAD") return void res.end();
+    const s = createReadStream(path, { start: from, end: to });
+    s.on("error", () => res.destroy());
+    res.on("close", () => s.destroy());
+    s.pipe(res);
+  }
+
+  async function login(req: IncomingMessage, res: ServerResponse, slug: string): Promise<void> {
+    const ip = ipOf(req);
+    if (recent(ip).length >= TRIES || waiting > 20) return html(res, 429, "login.html", "Слишком много попыток. Подождите 15 минут.");
+    let raw = "";
+    for await (const c of req) if ((raw += c).length > 2000) return html(res, 413, "login.html");
+    const password = new URLSearchParams(raw).get("password") ?? "";
+    const auth = read<Auth>(slug, "auth.json");
+    waiting++;
+    const run = queue.then(() => derive(password, auth?.salt ?? "no album"));
+    queue = run.catch(() => {});
+    let key: Buffer;
+    try {
+      key = await run;
+    } finally {
+      waiting--;
+    }
+    // an album that is not there answers exactly as a wrong password
+    if (!auth || !timingSafeEqual(key, Buffer.from(auth.hash, "hex"))) {
+      if (wrong.size > 10_000) wrong.clear();
+      wrong.set(ip, [...recent(ip), clock()]);
+      return html(res, 401, "login.html", "Пароль не подошёл. Попробуйте ещё раз.");
+    }
+    wrong.delete(ip);
+    const until = clock() + DAYS * 86_400_000;
+    answer(res, 303, "text/plain", "", { location: `/${slug}`, "set-cookie": `moments=${until}.${sign(slug, until, auth)}; Path=/${slug}; Max-Age=${DAYS * 86_400}; HttpOnly; Secure; SameSite=Lax` });
+  }
+
+  async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const path = new URL(req.url ?? "/", "http://moments").pathname;
+    const get = req.method === "GET" || req.method === "HEAD";
+    if (get && path === "/healthz") return answer(res, 200, "text/plain", "ok");
+    if (get && path === "/robots.txt") return answer(res, 200, "text/plain", "User-agent: *\nDisallow: /\n");
+    if (get && path === "/") return html(res, 200, "home.html");
+    const own = path.match(/^\/-\/(app\.js|app\.css|mark\.svg)$/);
+    if (get && own) return answer(res, 200, own[1].endsWith("js") ? "text/javascript; charset=utf-8" : own[1].endsWith("css") ? "text/css; charset=utf-8" : "image/svg+xml", page(own[1]), { "cache-control": "no-cache" });
+
+    const at = path.match(/^\/([a-z0-9-]+)(?:\/(.*))?$/);
+    if (!at || !SLUG.test(at[1])) return answer(res, 404, "text/plain", "not found");
+    const [, slug, rest = ""] = at;
+    if (req.method === "POST" && rest === "") return login(req, res, slug);
+    if (!get) return answer(res, 405, "text/plain", "");
+    if (!allowed(req, slug, read<Auth>(slug, "auth.json"))) return rest === "" ? html(res, 200, "login.html") : answer(res, 401, "text/plain", "password required");
+    if (rest === "") return html(res, 200, "album.html");
+    if (rest === "album.json") return answer(res, 200, "application/json; charset=utf-8", readFileSync(join(opts.data, slug, "album.json")));
+    const img = rest.match(/^(s|m|full)\/([^/]+)$/);
+    if (img && FILE.test(img[2])) return file(req, res, join(opts.data, slug, img[1], img[2]), "image/jpeg", img[1] === "full" ? img[2] : undefined);
+    const zip = rest.match(/^(full|screen)\.zip$/);
+    if (zip) return file(req, res, join(opts.data, slug, `${zip[1]}.zip`), "application/zip", `${slug}-${zip[1]}.zip`);
+    answer(res, 404, "text/plain", "not found");
+  }
+
+  return createServer((req, res) => {
+    route(req, res).catch((e) => {
+      console.error((e as Error).message);
+      if (!res.headersSent) answer(res, 500, "text/plain", "error");
+      else res.destroy();
+    });
+  });
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const port = Number(process.env.PORT || 8080);
+  createMoments({ data: process.env.ZERNO_MOMENTS_DATA || "./moments-data", secret: readFileSync(process.env.ZERNO_MOMENTS_SECRET || "/secret", "utf8").trim() }).listen(port, () => console.log(`moments on :${port}`));
+}

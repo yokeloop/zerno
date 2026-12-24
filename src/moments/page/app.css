@@ -1,0 +1,52 @@
+:root { color-scheme: dark; --fg: #ececec; --dim: #a3a3a3; --hair: #222; --line: #3a3a3a; --acc: #e8b04b; --row: 150px; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: #000; color: var(--fg); font: 16px/1.45 Inter, system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }
+h1 { font-size: 22px; line-height: 1.25; font-weight: 600; margin: 0; text-wrap: balance; }
+p { margin: 0; color: var(--dim); }
+a { color: inherit; }
+button, input { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+
+.door { min-height: 100dvh; display: grid; place-items: center; padding: 24px; }
+.door main { width: min(320px, 100%); text-align: center; }
+.door h1 { margin: 12px 0 24px; }
+.door form { display: grid; gap: 10px; text-align: left; }
+.door label { color: var(--dim); font-size: 14px; }
+.door input { background: #000; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; font-size: 17px; width: 100%; }
+.door button { background: var(--fg); color: #000; border: 0; border-radius: 10px; padding: 13px; font-weight: 600; cursor: pointer; }
+.door .note { color: var(--acc); font-size: 14px; min-height: 20px; }
+
+header { padding: calc(env(safe-area-inset-top) + 22px) 16px 14px; display: flex; flex-wrap: wrap; gap: 16px; justify-content: space-between; align-items: end; }
+.get { display: flex; flex-wrap: wrap; gap: 8px; }
+.get a { border: 1px solid var(--line); border-radius: 10px; padding: 9px 14px; text-decoration: none; font-size: 15px; }
+.get a:first-child { background: var(--fg); border-color: var(--fg); color: #000; font-weight: 600; }
+.get small { opacity: .65; font-weight: 400; }
+nav { position: sticky; top: 0; z-index: 1; background: #000; border-bottom: 1px solid var(--hair); display: flex; gap: 20px; padding: 0 16px; overflow-x: auto; scrollbar-width: none; }
+nav a { padding: 11px 0; color: var(--dim); text-decoration: none; white-space: nowrap; font-size: 15px; }
+#album { padding: 0 8px calc(env(safe-area-inset-bottom) + 40px); }
+.wait { padding: 40px 8px; }
+section { scroll-margin-top: 46px; }
+h2 { font-size: 16px; font-weight: 600; margin: 0; padding: 26px 8px 10px; }
+h2 span { color: var(--dim); font-weight: 400; }
+.rows { display: flex; flex-wrap: wrap; gap: 4px; }
+.rows::after { content: ""; flex: 1000 1 0; }
+.rows button { flex: var(--q) 1 calc(var(--q) * var(--row)); max-width: calc(var(--q) * var(--row) * 1.7); aspect-ratio: var(--q); padding: 0; border: 0; background: #0d0d0d; cursor: pointer; overflow: hidden; }
+.rows img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+dialog { border: 0; padding: 0; margin: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; background: #000; color: var(--fg); overflow: hidden; touch-action: pan-y pinch-zoom; }
+dialog[open] { display: grid; grid-template-rows: 1fr auto; }
+#big { width: 100%; height: 100%; min-height: 0; object-fit: contain; grid-row: 1; grid-column: 1; }
+#prev, #next { grid-row: 1; grid-column: 1; align-self: stretch; width: 18%; max-width: 120px; background: none; border: 0; font-size: 44px; font-weight: 200; opacity: .55; cursor: pointer; }
+#prev { justify-self: start; } #next { justify-self: end; }
+#prev:disabled, #next:disabled { visibility: hidden; }
+dialog footer { display: flex; align-items: center; gap: 10px; padding: 10px 14px calc(env(safe-area-inset-bottom) + 10px); border-top: 1px solid var(--hair); font-size: 15px; }
+#when { flex: 1; color: var(--dim); font-variant-numeric: tabular-nums; }
+#save, #close { background: none; border: 1px solid var(--line); border-radius: 10px; padding: 8px 14px; text-decoration: none; cursor: pointer; }
+@media (hover: none) { #prev, #next { opacity: 0; } }
+@media (min-width: 900px) {
+  :root { --row: 250px; }
+  header { padding: 34px 32px 20px; } h1 { font-size: 28px; }
+  nav { padding: 0 32px; } #album { padding: 0 24px 60px; } .rows { gap: 6px; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }

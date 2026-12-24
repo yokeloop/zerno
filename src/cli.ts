@@ -10,6 +10,7 @@
 // timer photo-post-tick.timer on dirac, every ten minutes, at the time each post names.
 // Threads come later: post.json keeps a `threads` key at null for it.
 
+import { DatabaseSync } from "node:sqlite";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
@@ -55,6 +56,7 @@ import { makeBases } from "./site/base.ts";
 import { cacheDir as siteCacheDir, checkRequest, findTools, listSelections as siteList, mirrorPath, pendingEdits, publishRender, allSeries, pull as sitePull, push as sitePush, pushPublished, putSeries, addPosts, replaceFrame, putTexts, readCatalog, readMirror, removeSelection as siteRemove, settlePost, siteConfig, sitePicks } from "./site/client.ts";
 import { nn, problems } from "./site/compose.ts";
 import { publishedHere, runQueue } from "./site/queue.ts";
+import { buildAlbum, momentsDir, pickedFor, readPasswords, setPassword } from "./moments/build.ts";
 import type { SitePicks } from "./series/picks.ts";
 import { takenDates } from "./series/taken.ts";
 import { daysLeft, refreshAndSave, refreshBeforeTick } from "./token.ts";
@@ -80,6 +82,7 @@ const HELP: Record<string, string> = {
   zerno import [<card>]                  copy the Fuji card into day folders and add the new frames to the OmaRAW catalog
   zerno series <prepare|build|keep|undo> [<run>]  post series from the frames picked in OmaRAW
   zerno site <push|pull|apply|series|add|replace|texts|queue|list|rm|deploy> [<file>|<slug>|<id>…]  the review site on fermi: selections out, decisions and edits back
+  zerno moments <push|password|rm|deploy> [<album>] [<title>|<password>]  family albums on moments.x9b.dev, behind a password
 
 <post> — a folder path, NNN or NNN-slug. Details: zerno <command> --help
 Environment: PHOTO_POST_ROOT (post folders), PHOTO_POST_CONFIG (s3.env, ig.env), PHOTO_POST_PREFIX (posts),
@@ -201,6 +204,18 @@ The review site (tailnet only, ZERNO_SITE_URL in ~/.config/zerno/site.env with Z
                /srv/zerno-site/app on fermi and restarts the
                container of the Dokploy stack zerno/site (deploy/site/compose.yml).
 Only the copies of the frames named leave einstein, never a raw file.`,
+  moments: `zerno moments <push|password|rm|deploy> [<album>] [<title>|<password>]
+
+Family albums for the relatives, open to the internet at https://moments.x9b.dev/<album> behind a password:
+  push <album> [<title>]  the picked frames of the selection of that name: full-size JPEG from OmaRAW (closed first),
+               two smaller copies, two archives (~/.cache/zerno/moments/<album>), copied to fermi; only after the
+               photographer's word. Run again after more edits, it exports only what changed;
+  password <album> [<password>]  sets the password (10 characters or more) and ends every visit made with the old
+               one; without a password prints the one that is set (~/.config/zerno/moments.json, mode 600);
+  rm <album>   takes the album off the internet; the files on einstein stay;
+  deploy       copies the server (src/moments/server.ts, src/moments/page) to fermi and restarts its container
+               (Dokploy stack zerno/moments, deploy/moments/compose.yml).
+Never a RAW file, never anything of the review site.`,
   series: `zerno series <prepare|build|keep|undo> [<run>] [--rating N]
 
 Makes posts of 10 frames from the frames picked in OmaRAW, in capture order:
@@ -831,6 +846,80 @@ async function cmdSite(sub: string | undefined, arg: string | undefined, rest: s
   return false;
 }
 
+async function cmdMoments(sub: string | undefined, slug: string | undefined, arg: string | undefined): Promise<boolean> {
+  const URL_ = "https://moments.x9b.dev";
+  const host = process.env.ZERNO_SITE_SSH || "mrbzzz@100.96.179.125";
+  const port = process.env.ZERNO_SITE_SSH_PORT || "49222";
+  const home = "/srv/zerno-moments";
+  const ssh = (cmd: string, input?: string) => execFileSync("ssh", ["-p", port, host, cmd], { input, stdio: [input === undefined ? "ignore" : "pipe", "inherit", "inherit"] });
+  const rsync = (...args: string[]) => execFileSync("rsync", ["-a", "-e", `ssh -p ${port}`, ...args], { stdio: "inherit" });
+  if (sub !== "deploy" && (!slug || !/^[a-z0-9][a-z0-9-]{0,40}$/.test(slug))) fail(`<album> is required: a-z, 0-9 and hyphens\n\n${HELP.moments}`, 2);
+  switch (sub) {
+    case "push": {
+      if (!readPasswords()[slug!]) fail(`set the password first: zerno moments password ${slug} <password>`);
+      const cfg = siteConfig();
+      const r = await fetch(`${cfg.url}/api/selections/${slug}`);
+      if (!r.ok) fail(`no selection ${slug} on the review site`);
+      const sel = (await r.json()) as { summary: { title: string }; frames: import("./site/store.ts").FrameOut[] };
+      const frames = pickedFor(sel.frames);
+      const { dir, album } = await buildAlbum(slug!, arg || sel.summary.title, frames, {
+        omaraw: () => {
+          const o = openOmaraw();
+          omarawPreflight(o);
+          return o;
+        },
+        catalog: (ids) => {
+          const db = new DatabaseSync(`file:${catalogPath()}?immutable=1`, { readOnly: true });
+          try {
+            const q = db.prepare("SELECT edit_rev AS rev, path FROM assets WHERE id = ?");
+            return new Map(ids.map((id) => [id, q.get(id) as { rev: number; path: string }]));
+          } finally {
+            db.close();
+          }
+        },
+        exiftool: findTools().exiftool,
+        out: (l) => console.log(l),
+      });
+      ssh(`mkdir -p ${home}/data/${slug}`);
+      // the photos first, the list that names them after, what is no longer picked last
+      const files = ["full", "m", "s", "full.zip", "screen.zip"].map((f) => join(dir, f));
+      rsync(...files, `${host}:${home}/data/${slug}/`);
+      rsync(join(dir, "album.json"), `${host}:${home}/data/${slug}/`);
+      rsync("--delete", ...["full", "m", "s"].map((f) => join(dir, f)), `${host}:${home}/data/${slug}/`);
+      console.log(`album ${slug}: ${frames.length} photos, full ${((album.zips.full ?? 0) / 1e9).toFixed(2)} GB, for a phone ${((album.zips.screen ?? 0) / 1e6).toFixed(0)} MB`);
+      console.log(`  ${URL_}/${slug}`);
+      return true;
+    }
+    case "password": {
+      if (!arg) {
+        const p = readPasswords()[slug!];
+        if (!p) fail(`${slug} has no password yet`);
+        console.log(p);
+        return true;
+      }
+      const auth = await setPassword(slug!, arg);
+      ssh(`umask 077 && mkdir -p ${home}/data/${slug} && chmod 755 ${home}/data/${slug} && cat > ${home}/data/${slug}/auth.json.tmp && mv ${home}/data/${slug}/auth.json.tmp ${home}/data/${slug}/auth.json`, JSON.stringify(auth));
+      console.log(`${slug}: the password is set`);
+      return true;
+    }
+    case "rm": {
+      ssh(`rm -rf ${home}/data/${slug}`);
+      console.log(`album ${slug} is off ${URL_}; its files stay in ${momentsDir(slug!)}`);
+      return true;
+    }
+    case "deploy": {
+      const here = dirname(fileURLToPath(import.meta.url));
+      ssh(`mkdir -p ${home}/app ${home}/data`);
+      rsync("--delete", join(here, "moments/server.ts"), join(here, "moments/page"), `${host}:${home}/app/`);
+      ssh(`c=$(docker ps -aq --filter name=zerno-moments); [ -z "$c" ] || docker restart $c >/dev/null`);
+      console.log("moments: code copied to fermi");
+      return true;
+    }
+    default:
+      fail(`zerno moments push|password|rm|deploy\n\n${HELP.moments}`, 2);
+  }
+}
+
 /** The site's picks from the mirror of the last zerno site pull; none when it was never pulled. */
 function siteForSeries(): SitePicks | undefined {
   const m = readMirror();
@@ -941,6 +1030,9 @@ async function main(): Promise<void> {
       break;
     case "series":
       ok = await cmdSeries(positionals[0], positionals[1], values.rating);
+      break;
+    case "moments":
+      ok = await cmdMoments(positionals[0], positionals[1], positionals[2]);
       break;
     case "site":
       ok = await cmdSite(positionals[0], positionals[1], positionals.slice(2));
