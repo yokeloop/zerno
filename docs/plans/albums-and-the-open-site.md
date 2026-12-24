@@ -1,6 +1,6 @@
 # Albums and the photographer's own page
 
-Idea of the photographer, 2026-12-24. NOT started: waits for the address, the words about the photographer and a yes.
+Idea of the photographer, 2026-12-24. NOT started: waits for a yes. The address: `helios-m42.x9b.dev` (photographer: a subdomain named as the Instagram account; a host name takes no underscore).
 
 ## The way of a photo
 
@@ -15,7 +15,7 @@ Idea of the photographer, 2026-12-24. NOT started: waits for the address, the wo
 - Before closing: no unmarked frames, no edits waiting for `site apply`.
 - Edits belong to the frame, not to the selection: a closed frame is closed in every selection it stands in.
 - A closed selection can be opened again on purpose, by the photographer only.
-- The agent does not offer frames of a closed selection again when it looks through the catalog for a new theme. To settle: a frame rejected only because it did not fit the theme (proposed: rejected ones with 4 stars and more may be offered to another theme, the rest only when asked).
+- The agent does not offer frames of a closed selection again when it looks through the catalog for a new theme. Rejected frames are struck off: not in the album, never offered again (photographer: «они не подошли и мы их просто вычеркиваем»). The wide ones are the exception, see below.
 
 ## Publishing
 
@@ -24,6 +24,20 @@ Idea of the photographer, 2026-12-24. NOT started: waits for the address, the wo
 - The open server has no access to the review site. It gets the renders of 1600 px that are there already; no downloads in open albums.
 - An album holds the picks of its selection and the frames of its posts taken from elsewhere (On the Wire has two of Daylight).
 - Everything on the open site is in English (photographer, 2026-12-24: «всё должно быть на английском»): the words about the photographer, titles, captions, dates and the names of places too, which are Russian keywords in the catalog. An album takes the English title of its series (Silent Voice of Asia, not «Язык города»). A link in an Instagram caption cannot be pressed: the address stands in the profile.
+
+## Wide frames
+
+The photographer likes to crop some frames wide, as in the cinema, and rejected them only to keep them out of Instagram. Three slides of 4:5 side by side are 12:5 = 2.4 : 1, the very format of those crops (1155 is 2.42, 1160 2.51, 1157 2.73, 1170 3.04: four slides, 3.2 : 1). So:
+
+- «Wide 12:5» and «16:5» among the ratios of the crop, with the lines of the cuts, so no figure is cut in two.
+- A wide frame stands in the album whole, over the full width of the page.
+- In a post it takes 3 or 4 of the 10 slides, one after another: a swipe goes along one photo. Rendered from the RAF, a slide keeps its full 1080 px (the frame is over 7000 px wide).
+- `POST_FRAMES` counts slides, not frames, then; the preview and the publisher get the slides.
+- The first to try: Fire on the Sand 1155, 1157, 1160, 1170; also 3047 (On the Wire) and 417 (One Window). A trial from the ready renders: `~/.cache/zerno/wide/trial.png` on einstein.
+
+## The RAF of what is struck off
+
+An edit never changes the RAF: it is a few lines in the catalog, and its steps, versions and start are kept already. Going back to the default look and repeating the edit later is possible now, and it frees no space.
 
 ## Order
 
