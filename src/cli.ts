@@ -49,6 +49,7 @@ import { importDay } from "./import/omaraw-import.ts";
 import { runRawSync } from "./import/rawsync.ts";
 import { runImport, type ImportState } from "./import/run.ts";
 import { catalogPath, openOmaraw, preflight as omarawPreflight, stopLine } from "./omaraw.ts";
+import { notify, told } from "./notify.ts";
 import { openCatalog } from "./series/catalog.ts";
 import { runSeries } from "./series/command.ts";
 import { applyEdits, LOOKS_DIR, lookPaths, readStarts, startsPath, writeStarts } from "./site/apply.ts";
@@ -737,7 +738,8 @@ async function cmdSite(sub: string | undefined, arg: string | undefined, rest: s
         if (a.ok) for (const f of ((await a.json()) as { frames: { id: number; flag: number }[] }).frames) if (f.flag === 1) albums.set(f.id, slug);
       }
       const fresh = (id: number) => readyPath(albums.get(id)!, id, "new");
-      await applyEdits(
+      let left = 0;
+      await told("Developing the edits", () => applyEdits(
         {
           pending: () => pendingEdits(cfg),
           inspect: (id) => catalog.inspect(id),
@@ -762,10 +764,15 @@ async function cmdSite(sub: string | undefined, arg: string | undefined, rest: s
           looks: lookPaths(LOOKS_DIR),
           dir,
           now: () => new Date(),
-          out: (l) => console.log(l),
+          out: (l) => {
+            if (l.endsWith("left waiting")) left++;
+            console.log(l);
+          },
         },
         only.length ? only : undefined,
-      );
+      ), (done, minutes) =>
+        // a few frames are over before anyone has put the phone away
+        minutes < 3 && !left ? null : { title: `${done} ${done === 1 ? "edit is" : "edits are"} developed`, text: left ? `${left} could not be carried over and still wait.` : "Every frame went through.", button: "Open grain", url: cfg.url });
       return true;
     }
     case "series": {
@@ -893,7 +900,7 @@ async function cmdMoments(sub: string | undefined, slug: string | undefined, arg
       const sel = (await r.json()) as { summary: { title: string }; frames: import("./site/store.ts").FrameOut[] };
       const frames = pickedFor(sel.frames);
       const story: Story = existsSync(storyPath(slug!)) ? JSON.parse(readFileSync(storyPath(slug!), "utf8")) : {};
-      const { dir, album } = await buildAlbum(slug!, arg || story.title || sel.summary.title, frames, {
+      const { dir, album } = await told(`The album ${slug}`, () => buildAlbum(slug!, arg || story.title || sel.summary.title, frames, {
         omaraw: () => {
           const o = openOmaraw();
           omarawPreflight(o);
@@ -902,7 +909,7 @@ async function cmdMoments(sub: string | undefined, slug: string | undefined, arg
         catalog: editRevs,
         exiftool: findTools().exiftool,
         out: (l) => console.log(l),
-      }, story);
+      }, story), () => null);
       ssh(`mkdir -p ${home}/data/${slug}`);
       // the photos first, the list that names them after, what is no longer picked last
       const files = ["full", "m", "s", "full.zip", "screen.zip"].map((f) => join(dir, f));
@@ -911,6 +918,7 @@ async function cmdMoments(sub: string | undefined, slug: string | undefined, arg
       rsync("--delete", ...["full", "m", "s"].map((f) => join(dir, f)), `${host}:${home}/data/${slug}/`);
       console.log(`album ${slug}: ${frames.length} photos, full ${((album.zips.full ?? 0) / 1e9).toFixed(2)} GB, for a phone ${((album.zips.screen ?? 0) / 1e6).toFixed(0)} MB`);
       console.log(`  ${URL_}/${slug}`);
+      notify({ title: `The album is ready: ${album.title}`, text: `${frames.length} photos behind the password, with the archives.`, button: "Open the album", url: `${URL_}/${slug}` });
       return true;
     }
     case "password": {
@@ -1051,7 +1059,7 @@ async function main(): Promise<void> {
       ok = await cmdRefresh(values.check);
       break;
     case "import":
-      ok = await cmdImport(ref);
+      ok = await told("The import", () => cmdImport(ref), (fine) => ({ title: fine ? "The card is in the catalog" : "The import did not finish", text: fine ? "The places are next." : "The terminal says why." }));
       break;
     case "series":
       ok = await cmdSeries(positionals[0], positionals[1], values.rating);

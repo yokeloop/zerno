@@ -119,6 +119,10 @@ When a command prints `zerno pull first`, run `pnpm zerno pull` and repeat the c
 
 The dotfiles timer `photo-post-tick.timer` on dirac: every ten minutes it looks at the bucket and takes the oldest queued post whose time has come, and publishes it to @helios_m42. One post a run, the earliest first; a day holds as many posts as the photographer gave it (2026-12-22), posts of the same time go out ten minutes apart. A post more than an hour late never goes out by itself: the timer takes it off the queue (`missed` in its history), `zerno site queue` makes it a draft on the site, and the photographer chooses a new time (photographer, 2026-12-22). The series «Spectrum» (posts 017–032) was published in full by 2026-12-12; what is queued now: `pnpm zerno queue`.
 
+## Messages in Telegram
+
+The bot @grain2yoke_agent (`yokeloop/grain`, `~/grain`, service `grain-bot` on dirac; photographer, 2026-12-24) writes to the photographer: a post is out, late, refused or off the queue (it reads the bucket itself), and the end or the failure of a long job here: `site apply`, `moments push`, `import` (`src/notify.ts`, over ssh; `ZERNO_NOTIFY=off` turns it off). It answers the photographer only. A new long command tells its end the same way, through `told()`. The next step the photographer asked for: the review site and the album pages move from here to `yokeloop/grain`.
+
 ## One publisher
 
 `publish` and `tick` without `--dry-run`, and `refresh-token` without `--check`, are off in zerno: a second publisher next to the timer on dirac would post the same frames twice. `new` and `preview` are off too: draft folders come from `series keep`. Do not run `photo-post publish` of dotfiles by hand either.
