@@ -57,7 +57,7 @@ import { makeBases } from "./site/base.ts";
 import { cacheDir as siteCacheDir, checkRequest, findTools, listSelections as siteList, mirrorPath, pendingEdits, publishRender, allSeries, pull as sitePull, push as sitePush, pushPublished, putSeries, addPosts, replaceFrame, putTexts, readCatalog, readMirror, removeSelection as siteRemove, settlePost, siteConfig, sitePicks } from "./site/client.ts";
 import { nn, problems } from "./site/compose.ts";
 import { publishedHere, runQueue } from "./site/queue.ts";
-import { buildAlbum, momentsDir, pickedFor, readyPath, readPasswords, setPassword, storyPath, type Story } from "./moments/build.ts";
+import { buildAlbum, lockAlbum, momentsDir, pickedFor, readyPath, readPasswords, setPassword, storyPath, type Story } from "./moments/build.ts";
 import type { SitePicks } from "./series/picks.ts";
 import { takenDates } from "./series/taken.ts";
 import { daysLeft, refreshAndSave, refreshBeforeTick } from "./token.ts";
@@ -900,6 +900,7 @@ async function cmdMoments(sub: string | undefined, slug: string | undefined, arg
       const sel = (await r.json()) as { summary: { title: string }; frames: import("./site/store.ts").FrameOut[] };
       const frames = pickedFor(sel.frames);
       const story: Story = existsSync(storyPath(slug!)) ? JSON.parse(readFileSync(storyPath(slug!), "utf8")) : {};
+      process.on("exit", lockAlbum(slug!));
       const { dir, album } = await told(`The album ${slug}`, () => buildAlbum(slug!, arg || story.title || sel.summary.title, frames, {
         omaraw: () => {
           const o = openOmaraw();

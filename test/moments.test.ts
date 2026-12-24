@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { albumOf, nameOf, pickedFor, placeOf } from "../src/moments/build.ts";
+import { albumOf, lockAlbum, nameOf, pickedFor, placeOf } from "../src/moments/build.ts";
 import { createMoments, makeAuth } from "../src/moments/server.ts";
 
 const PASSWORD = "mango-harbour-41";
@@ -121,4 +121,21 @@ test("moments: the grid cuts no photo and moves none, large rows and small ones 
   assert.deepEqual(r.flat().map((p) => p.n), photos.map((p) => p.n));
   for (const row of r) { const s = row.reduce((a, p) => a + p.w / p.h, 0); assert.ok(s > 1.3 && s < 4.6, String(s)); }
   assert.deepEqual([span("2026-10-22", "2026-11-01"), span("2026-11-02", "2026-11-07")], ["22 октября — 1 ноября", "2–7 ноября"]);
+});
+
+test("lockAlbum: a second upload is refused, a lock of a dead process is taken over", () => {
+  const was = process.env.ZERNO_MOMENTS_CACHE;
+  const root = (process.env.ZERNO_MOMENTS_CACHE = mkdtempSync(join(tmpdir(), "moments-lock-")));
+  try {
+    const release = lockAlbum("family");
+    assert.throws(() => lockAlbum("family"), /already on its way/);
+    lockAlbum("other")();
+    release();
+    assert.equal(existsSync(join(root, "family/push.lock")), false);
+    writeFileSync(join(root, "family/push.lock"), "999999999");
+    lockAlbum("family")();
+  } finally {
+    if (was === undefined) delete process.env.ZERNO_MOMENTS_CACHE;
+    else process.env.ZERNO_MOMENTS_CACHE = was;
+  }
 });

@@ -90,6 +90,36 @@ export const momentsDir = (slug: string): string => join(process.env.ZERNO_MOMEN
 /** A full-size render `site apply` left for the album, named by the frame and its edit_rev: the album takes it instead of a render of its own. */
 export const readyPath = (slug: string, id: number, rev: number | "new"): string => join(momentsDir(slug), "ready", `${id}-${rev}.jpg`);
 
+/**
+ * One build and upload of an album at a time: two of them move the same files (2026-12-24).
+ * Returns the release; a lock whose process is gone is taken over.
+ */
+export function lockAlbum(slug: string): () => void {
+  const dir = momentsDir(slug), file = join(dir, "push.lock");
+  mkdirSync(dir, { recursive: true });
+  for (let i = 0; ; i++) {
+    try {
+      writeFileSync(file, String(process.pid), { flag: "wx" });
+      return () => rmSync(file, { force: true });
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+      const pid = Number(readFileSync(file, "utf8"));
+      if (i > 0 || alive(pid)) throw new Error(`album ${slug} is already on its way out (process ${pid}): wait for it`);
+      rmSync(file, { force: true });
+    }
+  }
+}
+
+function alive(pid: number): boolean {
+  if (!pid) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
 export interface MomentsDeps {
   omaraw: () => Omaraw;
   /** edit_rev and path of each frame in the real catalog */

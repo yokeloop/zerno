@@ -18,3 +18,10 @@ test("told: silent when the end is not worth a message, and a failure is told an
   await assert.rejects(told("Job", async () => { throw new Error("no space"); }, () => null, post(0, box)), /no space/);
   assert.deepEqual(box, [{ title: "Job stopped", text: "no space" }]);
 });
+
+test("told: the output of a program does not go into the message", async () => {
+  const box: any[] = [];
+  await assert.rejects(told("Job", async () => { throw new Error("Command failed: magick /home/x/1.jpg\nmagick: unable to open"); }, () => null, post(0, box)));
+  assert.equal(box[0].title, "Job stopped");
+  assert.doesNotMatch(box[0].text, /magick|home/);
+});

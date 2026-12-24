@@ -28,6 +28,12 @@ export function notify(n: Note, deliver: Deliver = overSsh): boolean {
   return r.status === 0;
 }
 
+/** A reason a person can read; the output of a program stays in the terminal. */
+function why(e: unknown): string {
+  const m = String((e as Error)?.message ?? e).trim();
+  return m && m.length <= 160 && !/\n|\/|^Command failed|^zerno:/.test(m) ? m : "Something broke on the laptop. Ask the agent, the details are in the terminal.";
+}
+
 /** Runs a job and tells how it ended; `done` returns null when the end is not worth a message. */
 export async function told<T>(job: string, run: () => Promise<T>, done: (result: T, minutes: number) => Note | null, deliver?: Deliver): Promise<T> {
   const from = Date.now();
@@ -35,7 +41,7 @@ export async function told<T>(job: string, run: () => Promise<T>, done: (result:
   try {
     result = await run();
   } catch (e) {
-    notify({ title: `${job} stopped`, text: String((e as Error).message).slice(0, 500) }, deliver);
+    notify({ title: `${job} stopped`, text: why(e) }, deliver);
     throw e;
   }
   const n = done(result, (Date.now() - from) / 60_000);
