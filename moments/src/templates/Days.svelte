@@ -113,7 +113,7 @@
   article { padding-top: 28px; scroll-margin-top: calc(env(safe-area-inset-top) + 28px); }
   h3 { padding: 0 calc(var(--side) - 4px) 10px; font-size: 22px; line-height: 1.2; letter-spacing: -.01em; }
   h3 span { color: #8c8c8c; font-weight: 400; }
-  footer { display: flex; flex-direction: column; align-items: center; gap: 28px; padding: 40px var(--side) calc(env(safe-area-inset-bottom) + 32px); }
+  footer { display: grid; justify-items: center; gap: 28px; padding: 40px var(--side) calc(env(safe-area-inset-bottom) + 32px); }
   footer p { color: var(--dim); font-size: 15px; }
 
   @media (min-width: 900px) {
