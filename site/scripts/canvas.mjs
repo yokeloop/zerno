@@ -38,6 +38,11 @@ export const SCREENS = {
   DSeries: ["Desktop · Series", "/albums/{series}", 1440, 900],
   DCompose: ["Desktop · Post", "/albums/{series}/1", 1440, 900],
   DComposeWide: ["Large display · Post", "/albums/{series}/1", 2560, 1330],
+  // the door: only against a site that does not know this token (a trial server), else grain opens
+  LAsk: ["Log in", "/", 390, 844],
+  LNumber: ["Log in, the number", "/", 390, 844, async (p) => (await p.click(".go"), await p.waitForSelector("circle.beat"), await p.waitForTimeout(900))],
+  LOver: ["Log in, the time ran out", "/", 390, 844, async (p) => (await p.route("**/poll", (r) => r.fulfill({ json: { state: "gone" } })), await p.click(".go"), await p.waitForSelector('h1:has-text("over")'), await p.waitForTimeout(700))],
+  DNumber: ["Log in on the desktop, the number", "/", 1440, 900, async (p) => (await p.click(".go"), await p.waitForSelector("circle.beat"), await p.waitForTimeout(900))],
   DQueue: ["Desktop · Queue", "/queue", 1440, 900],
 };
 
@@ -55,6 +60,8 @@ function snapshot() {
     if (cs.display === "none" || cs.visibility === "hidden" || cs.opacity === "0") return "";
     if (cs.display === "contents") return [...el.children].map((c) => box(c, up, ox, oy)).join("");
     const r = el.getBoundingClientRect();
+    // a page fixed over everything leaves the box around it empty
+    if (el.children.length && (!r.width || !r.height)) return [...el.children].map((c) => box(c, up, ox, oy)).join("");
     if (r.bottom <= 0 || r.top >= H || r.right <= 0 || r.left >= W || (!r.width && !r.height)) return "";
     const tag = el.tagName.toLowerCase();
     if (tag === "option" || tag === "script" || tag === "style") return "";
@@ -108,7 +115,8 @@ function snapshot() {
       const b = q.boxShadow !== "none" ? `; box-shadow: ${q.boxShadow}` : "", bd = parseFloat(q.borderTopWidth) ? `; border: ${q.borderTop}` : "", bg = q.backgroundColor !== "rgba(0, 0, 0, 0)" ? `; background: ${q.backgroundColor}` : "";
       if (b || bd || bg) inner += `<span aria-hidden="true" style="position: absolute; left: ${q.left}; top: ${q.top}; width: ${q.width}; height: ${q.height}; box-sizing: border-box; border-radius: ${q.borderRadius}${b}${bd}${bg}"></span>`;
     }
-    const t = tag === "button" ? "button" : /^h[1-6]$|^p$|^nav$|^main$|^aside$|^header$|^footer$/.test(tag) ? tag : "div";
+    // a paragraph may not hold the boxes of what stands in it
+    const t = tag === "button" ? "button" : tag === "p" && el.children.length ? "div" : /^h[1-6]$|^p$|^nav$|^main$|^aside$|^header$|^footer$/.test(tag) ? tag : "div";
     if (t === "button") s += "; padding: 0; font-family: inherit";
     else if (/^h|^p$/.test(t)) s += "; margin: 0";
     return `<${t}${a} style="${s}">${inner}</${t}>`;

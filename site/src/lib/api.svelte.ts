@@ -14,7 +14,12 @@ export const net = $state({ waiting: 0, offline: false, error: "", out: false })
 /** fetch that notices the door has closed. */
 export async function ask(path: string, init?: RequestInit): Promise<Response> {
   const r = await fetch(path, init);
-  if (r.status === 401) net.out = true;
+  if (r.status === 401) {
+    net.out = true;
+    // an answer nobody reads keeps its connection
+    r.clone().arrayBuffer().catch(() => {});
+    r.body?.cancel().catch(() => {});
+  }
   return r;
 }
 
