@@ -22,7 +22,7 @@ const overSsh: Deliver = (input) => {
 };
 
 export function notify(n: Note, deliver: Deliver = overSsh): boolean {
-  if (process.env.ZERNO_NOTIFY === "off") return false;
+  if (deliver === overSsh && process.env.ZERNO_NOTIFY === "off") return false;
   const r = deliver(JSON.stringify(n));
   if (r.status !== 0) console.error(`Telegram was not told: ${r.stderr.trim().split("\n").at(-1) || `exit ${r.status}`}`);
   return r.status === 0;
