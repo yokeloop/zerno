@@ -26,5 +26,16 @@
     .t { text-align: left; }
     .side:not(:has(*)) + .t { padding-left: 8px; }
   }
+  /* inside Telegram on the phone: its header above ours has the Back and says where one is, so ours
+     keeps only what is not there; the root screens are named by the tab bar */
+  @media (max-width: 899px) {
+    :global(.tg) .back { display: none; }
+    :global(.tg) .large { display: none; }
+    :global(.tg) .tb:not(.large) { grid-template-columns: 1fr auto; padding: 2px 12px 8px 16px; min-height: 48px; }
+    :global(.tg) .tb:not(.large) .side:not(.r) { display: none; }
+    :global(.tg) .tb:not(.large) .t { text-align: left; }
+    :global(.tg) .tb:not(.large) .t b { font-size: 17px; }
+    :global(.tg) .tb:not(.large) .t span { font-size: 13px; }
+  }
   .back { background: none; border: 0; font-size: 28px; line-height: 1; padding: 4px 12px; }
 </style>

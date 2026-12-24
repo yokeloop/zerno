@@ -204,6 +204,7 @@
     const keyup = (e: KeyboardEvent) => e.key === "\\" && (before = false);
     // Back on the phone ends the crop, not the frame, and keeps what was done: undo has the rest
     const back = () => {
+      if (reviewing && !wide) return void endReview();
       if (cropping && !wide) finishCrop(ending);
       ending = true;
     };
@@ -421,6 +422,17 @@
     { key: "presets", label: "Presets", icon: "presets" }, { key: "filters", label: "Filters", icon: "film" },
     { key: "light", label: "Light", icon: "exposure" }, { key: "color", label: "Color", icon: "temp" }, { key: "effects", label: "Effects", icon: "vignette" },
   ];
+  // the versions are a step of their own on the phone: Back closes them and stays at the frame
+  function openReview() {
+    menu = false;
+    reviewing = true;
+    if (!wide) window.history.pushState(null, "", location.href);
+  }
+  function endReview() {
+    reviewing = false;
+    load();
+    history(frame.id).then((h) => ((steps = h.steps), (versions = h.versions))).catch(() => {});
+  }
   const PARENT: Partial<Record<Tool, Tool>> = { curve: "light", mixer: "color", calib: "color", history: "light" };
   const home = $derived(PARENT[tool] ?? tool);
   const TITLE: Record<Tool, string> = { ...(PANEL as any), presets: "Presets", filters: "Filters", history: "History" };
@@ -731,7 +743,7 @@
 {#snippet presetList()}<Gallery shelves={presetShelves} {wide} onseen={(n) => (seenPresets = saw(seenPresets, n))} />{/snippet}
 
 {#snippet historyList()}
-  {#if versions.length}<div class="caps pg">Versions <button class="link" onclick={() => (reviewing = true)}>Compare</button></div>{/if}
+  {#if versions.length}<div class="caps pg">Versions <button class="link" onclick={openReview}>Compare</button></div>{/if}
   {#each versions as v, i (v.rv)}
     <button class="preset" onclick={() => restore(v.edit, `Back to v${versions.length - i}`)}><b>v{versions.length - i}</b><span class="muted">rendered {time(v.at)}</span></button>
   {/each}
@@ -794,7 +806,7 @@
             <IconButton label="Redo (Ctrl+Shift+Z)" onclick={doRedo} dim={!redo.length}>{@render glyph("redo")}</IconButton>
             <IconButton label="Crop (R)" on={cropping} onclick={() => (cropping ? endCrop(true) : openCrop())}>{@render glyph("crop")}</IconButton>
             <button class="hold" onpointerdown={() => (before = true)} onpointerup={() => (before = false)} onpointerleave={() => (before = false)}>Before \</button>
-            <button class="hold" disabled={!versions.length} onclick={() => (reviewing = true)}>Versions</button>
+            <button class="hold" disabled={!versions.length} onclick={openReview}>Versions</button>
             <button class="hold" onclick={() => (clean = true)} title="Only the frame">Full F</button>
           </div>
         </div>
@@ -833,7 +845,7 @@
   {:else}
     {#if !clean && !cropping}
       <div class="ptop">
-        <button class="ic" onclick={close} aria-label="Back to the grid">{@render glyph("back")}</button>
+        <button class="ic home" onclick={close} aria-label="Back to the grid">{@render glyph("back")}</button>
         <button class={["count", strip && "on"]} onclick={() => (strip = !strip)} aria-expanded={strip} aria-label="Frames of the selection">{@render glyph("film")}{k + 1} / {list.length}</button>
         <div class="acts">
           <button class="ic" disabled={!undo.length} onclick={doUndo} aria-label="Undo">{@render glyph("undo")}</button>
@@ -895,11 +907,11 @@
 <Sheet open={menu} close={() => (menu = false)} title="{frame.file} · #{frame.id}">
   <p class="info">{frame.place || "Place not set"} · {day}{#if frame.shot}<br />{frame.shot}{/if}{#if frame.note}<br />{frame.note}{/if}</p>
   <button class="mi" onclick={() => ((menu = false), (tool = "history"), (folded = false))}>History</button>
-  <button class="mi" disabled={!versions.length} onclick={() => ((menu = false), (reviewing = true))}>Compare versions</button>
+  <button class="mi" disabled={!versions.length} onclick={openReview}>Compare versions</button>
   <button class="mi" onclick={() => ((menu = false), resetAll())}>Reset all</button>
 </Sheet>
 
-{#if reviewing}<Review {frame} close={() => ((reviewing = false), load(), history(frame.id).then((h) => ((steps = h.steps), (versions = h.versions))).catch(() => {}))} />{/if}
+{#if reviewing}<Review {frame} close={() => (wide ? endReview() : window.history.back())} />{/if}
 
 <style>
   .ed { position: fixed; inset: 0; background: #000; z-index: 30; }
@@ -955,6 +967,10 @@
   .phone { display: flex; flex-direction: column; }
   .ptop { position: relative; z-index: 1; display: flex; align-items: center; justify-content: space-between; padding: calc(env(safe-area-inset-top) + 2px) 4px 0; }
   .ptop .acts { gap: 0; }
+  /* inside Telegram: its Back is above, and ours stand under its own buttons, 48 px apart from the edge */
+  :global(.tg) .ptop { padding: 0 0 0 12px; }
+  :global(.tg) .ptop .home { display: none; }
+  :global(.tg) .ptop .ic { width: 48px; }
   .ic { width: 50px; height: 52px; border: 0; padding: 0; background: none; display: inline-flex; align-items: center; justify-content: center; touch-action: manipulation; user-select: none; }
   .ic :global(svg) { width: 26px; height: 26px; }
   .ic:disabled { opacity: .3; }

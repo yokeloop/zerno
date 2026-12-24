@@ -16,6 +16,8 @@ const tell = (name: string, data: object | string = "") => {
 export function settle(): void {
   if (!inTelegram) return;
   history.replaceState(null, "", location.pathname + location.search);
+  // Telegram's own header has the name and the Back: `.tg` in the styles takes ours away on the phone
+  document.documentElement.classList.add("tg");
   tell("web_app_ready");
   tell("web_app_expand");
   tell("web_app_set_header_color", { color: "#000000" });
