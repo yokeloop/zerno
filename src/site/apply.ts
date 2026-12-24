@@ -195,6 +195,9 @@ export interface ApplyDeps {
   publish: (row: EditRow, exported: string) => Promise<string>;
   starts: Record<string, Start>;
   saveStarts: () => void;
+  /** a frame of a family album: where its full-size render goes; the site's copy is then made of it, one render instead of two */
+  full?: (id: number) => string | undefined;
+  shrink?: (from: string, to: string, edge: number) => void;
   /** film tables by key, lookPaths(LOOKS_DIR) */
   looks?: Record<string, string>;
   dir: string;
@@ -262,20 +265,23 @@ export async function applyEdits(deps: ApplyDeps, only?: number[]): Promise<numb
     const s = deps.starts[key];
     if (row.edit.turn && !CLOCKWISE.includes(s.orientation)) deps.out(`  #${row.id}: mirrored frame (orientation ${s.orientation}), the turn is left out`);
     const exported = join(deps.dir, `${row.id}-export.jpg`);
+    const full = deps.full?.(row.id), render = full ?? exported;
     let ops: Op[];
     try {
-      ops = plan(row.edit, s, exported, 2400, deps.looks);
+      ops = plan(row.edit, s, render, full ? 0 : 2400, deps.looks);
     } catch (e) {
       deps.out(`  #${row.id}: ${(e as Error).message} — left waiting`);
       continue;
     }
     rmSync(exported, { force: true });
+    rmSync(render, { force: true });
     const a = deps.apply(row.id, ops);
     const bad = a.results.filter((r: any) => r?.ok === false);
-    if (!a.ok || bad.length || !existsSync(exported)) {
+    if (!a.ok || bad.length || !existsSync(render)) {
       deps.out(`  #${row.id}: OmaRAW refused ${bad.map((r: any) => `${r.op}: ${r.error ?? "?"}`).join("; ") || "the edit"} — left waiting`);
       continue;
     }
+    if (full) deps.shrink!(full, exported, 2400);
     const rv = await deps.publish(row, exported);
     deps.out(`  #${row.id}: ${describe(NO_EDIT, row.edit)} → render ${rv}`);
     done++;

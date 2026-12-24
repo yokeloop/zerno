@@ -49,6 +49,7 @@ pnpm zerno --help
 
 Commands that work:
 
+- `moments push|password|rm|deploy` — family albums for the relatives on the open internet (`https://moments.x9b.dev/<album>`), behind a password: the picks of the selection of that name as full-size JPEG, by days, with one archive of everything;
 - `site series|add|replace|texts|queue` — a series for the photographer to compose on the site (order of frames and posts, title, caption, place, up to 5 hashtags, the day, a preview as on Instagram); what they approve there goes into the publishing queue on the approved day with `site queue`;
 - `site push|pull|apply|list|rm|deploy` — the review site on fermi (`https://photo.x9b.dev`, tailnet only, installable on the phone): selections of JPEG copies (OmaRAW's render of each frame's start) out, the photographer's picks, stars and edits (Lightroom's basic controls, filters, crop 4:5) back into the RAF;
 - `queue` — approved and queued posts, locally and in the bucket;

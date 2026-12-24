@@ -274,6 +274,30 @@ test("apply: snapshot and start once per frame, the render goes out, a refusal l
   assert.equal(starts["3"].exposure, 3, "and keeps its values");
 });
 
+test("apply: a frame of a family album is rendered once, in full size, and the site's copy is made of it", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "zerno-apply-"));
+  const exports: unknown[] = [], shrunk: unknown[] = [];
+  const big = join(dir, "5-new.jpg");
+  const n = await applyEdits({
+    pending: async () => [5, 6].map((id) => ({ id, edit: EDIT, at: "a", state: "pending" as const })),
+    inspect: () => ({ develop: { historyEnd: 2, crop: { orientation: 0 }, params: [] } }),
+    apply: (_, ops) => {
+      const [file, edge] = ops.at(-1)!.args as [string, number];
+      exports.push([file, edge]);
+      writeFileSync(file, "jpeg");
+      return { ok: true, results: [] };
+    },
+    snapshot: () => {},
+    publish: async () => "rv",
+    full: (id) => (id === 5 ? big : undefined),
+    shrink: (from, to, edge) => (shrunk.push([from, to, edge]), writeFileSync(to, "small")),
+    starts: {}, saveStarts: () => {}, dir, now: () => new Date(NOW), out: () => {},
+  });
+  assert.equal(n, 2);
+  assert.deepEqual(exports, [[big, 0], [join(dir, "6-export.jpg"), 2400]]);
+  assert.deepEqual(shrunk, [[big, join(dir, "5-export.jpg"), 2400]]);
+});
+
 test("server: an edit waits until the agent marks the same version applied", async () => {
   const site = await startSite();
   try {

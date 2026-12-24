@@ -22,6 +22,8 @@ export interface Photo {
 }
 export interface Album {
   title: string;
+  /** the photo over the head of the page, a file name */
+  cover?: string;
   /** the days of the album in order */
   days: { date: string; place: string; photos: Photo[] }[];
   zips: { full?: number; screen?: number };

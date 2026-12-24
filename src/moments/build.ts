@@ -45,6 +45,9 @@ export function albumOf(title: string, frames: { id: number; captured: string; p
 
 export const momentsDir = (slug: string): string => join(process.env.ZERNO_MOMENTS_CACHE || join(homedir(), ".cache/zerno/moments"), slug);
 
+/** A full-size render `site apply` left for the album, named by the frame and its edit_rev: the album takes it instead of a render of its own. */
+export const readyPath = (slug: string, id: number, rev: number | "new"): string => join(momentsDir(slug), "ready", `${id}-${rev}.jpg`);
+
 export interface MomentsDeps {
   omaraw: () => Omaraw;
   /** edit_rev and path of each frame in the real catalog */
@@ -54,7 +57,7 @@ export interface MomentsDeps {
 }
 
 /** Export what is new or edited since, drop what is no longer picked, make the copies and the archives. */
-export async function buildAlbum(slug: string, title: string, frames: FrameOut[], deps: MomentsDeps): Promise<{ dir: string; album: Album }> {
+export async function buildAlbum(slug: string, title: string, frames: FrameOut[], deps: MomentsDeps, cover?: number): Promise<{ dir: string; album: Album }> {
   const dir = momentsDir(slug);
   for (const d of ["full", "m", "s"]) mkdirSync(join(dir, d), { recursive: true });
   const revs = join(dir, "revs.json");
@@ -64,19 +67,27 @@ export async function buildAlbum(slug: string, title: string, frames: FrameOut[]
   for (const d of ["full", "m", "s"]) for (const f of readdirSync(join(dir, d))) if (!names.has(f)) rmSync(join(dir, d, f));
   const todo = frames.filter((f) => had[f.id] !== cat.get(f.id)!.rev || ["full", "m", "s"].some((d) => !existsSync(join(dir, d, nameOf(f)))));
   deps.out(`${slug}: ${frames.length} photos, ${todo.length} to export`);
-  const o = todo.length ? deps.omaraw() : null;
-  for (const [i, f] of todo.entries()) {
-    const file = join(dir, "full", nameOf(f)), tmp = join(dir, `${f.id}.tmp.jpg`);
+  const ready = (f: FrameOut) => readyPath(slug, f.id, cat.get(f.id)!.rev);
+  let done = 0;
+  const finish = async (f: FrameOut, tmp: string) => {
+    // the day and the hour stay, for the relatives' phones to sort by; the serial number and the rest go
+    await run(deps.exiftool, ["-q", "-q", "-overwrite_original", "-all=", "-tagsFromFile", cat.get(f.id)!.path, "-DateTimeOriginal", "-CreateDate", "-OffsetTimeOriginal", "--icc_profile:all", "-tagsFromFile", "@", "-icc_profile", tmp]);
+    await Promise.all(COPIES.map(([d, edge, q]) => run("magick", [tmp, "-resize", `${edge}x${edge}>`, "-sampling-factor", "4:2:0", "-interlace", "Plane", "-quality", String(q), join(dir, d, nameOf(f))])));
+    renameSync(tmp, join(dir, "full", nameOf(f)));
+    had[f.id] = cat.get(f.id)!.rev;
+    writeFileSync(revs, JSON.stringify(had));
+    if (++done % 10 === 0 || done === todo.length) deps.out(`  ${done} of ${todo.length}`);
+  };
+  // the renders that are there, four at a time; then OmaRAW, one at a time
+  const there = todo.filter((f) => existsSync(ready(f))), rest = todo.filter((f) => !there.includes(f));
+  await Promise.all([0, 1, 2, 3].map(async () => { for (let f; (f = there.shift()); ) await finish(f, ready(f)); }));
+  const o = rest.length ? deps.omaraw() : null;
+  for (const f of rest) {
+    const tmp = join(dir, `${f.id}.tmp.jpg`);
     rmSync(tmp, { force: true });
     o!.apply({ photo: f.id, ops: [{ op: "engine.exportJpeg", args: [tmp, 0, 93] }] });
     if (!existsSync(tmp)) throw new Error(`#${f.id}: OmaRAW wrote no JPEG`);
-    // the day and the hour stay, for the relatives' phones to sort by; the serial number and the rest go
-    execFileSync(deps.exiftool, ["-q", "-q", "-overwrite_original", "-all=", "-tagsFromFile", cat.get(f.id)!.path, "-DateTimeOriginal", "-CreateDate", "-OffsetTimeOriginal", "--icc_profile:all", "-tagsFromFile", "@", "-icc_profile", tmp]);
-    await Promise.all(COPIES.map(([d, edge, q]) => run("magick", [tmp, "-resize", `${edge}x${edge}>`, "-sampling-factor", "4:2:0", "-interlace", "Plane", "-quality", String(q), join(dir, d, nameOf(f))])));
-    renameSync(tmp, file);
-    had[f.id] = cat.get(f.id)!.rev;
-    writeFileSync(revs, JSON.stringify(had));
-    if ((i + 1) % 10 === 0 || i + 1 === todo.length) deps.out(`  ${i + 1} of ${todo.length}`);
+    await finish(f, tmp);
   }
   // JPEG do not shrink: the archives only store them
   const zip = async (name: string, from: string) => {
@@ -90,8 +101,13 @@ export async function buildAlbum(slug: string, title: string, frames: FrameOut[]
     const [w, h] = execFileSync("magick", ["identify", "-ping", "-format", "%w %h", join(dir, "s", nameOf(f))], { encoding: "utf8" }).split(" ").map(Number);
     return { ...f, w, h };
   });
-  const album = albumOf(title, sized, { full, screen });
-  writeFileSync(join(dir, "album.json"), JSON.stringify(album));
+  // the cover named now, else the one the album had while it is still in it
+  const list = join(dir, "album.json");
+  const was = existsSync(list) ? (JSON.parse(readFileSync(list, "utf8")) as Album).cover : undefined;
+  const top = cover ? frames.find((f) => f.id === cover) : frames.find((f) => nameOf(f) === was);
+  if (cover && !top) throw new Error(`#${cover} is not in the album`);
+  const album: Album = { ...albumOf(title, sized, { full, screen }), ...(top && { cover: nameOf(top) }) };
+  writeFileSync(list, JSON.stringify(album));
   return { dir, album };
 }
 

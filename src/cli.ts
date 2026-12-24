@@ -56,7 +56,7 @@ import { makeBases } from "./site/base.ts";
 import { cacheDir as siteCacheDir, checkRequest, findTools, listSelections as siteList, mirrorPath, pendingEdits, publishRender, allSeries, pull as sitePull, push as sitePush, pushPublished, putSeries, addPosts, replaceFrame, putTexts, readCatalog, readMirror, removeSelection as siteRemove, settlePost, siteConfig, sitePicks } from "./site/client.ts";
 import { nn, problems } from "./site/compose.ts";
 import { publishedHere, runQueue } from "./site/queue.ts";
-import { buildAlbum, momentsDir, pickedFor, readPasswords, setPassword } from "./moments/build.ts";
+import { buildAlbum, momentsDir, pickedFor, readyPath, readPasswords, setPassword } from "./moments/build.ts";
 import type { SitePicks } from "./series/picks.ts";
 import { takenDates } from "./series/taken.ts";
 import { daysLeft, refreshAndSave, refreshBeforeTick } from "./token.ts";
@@ -204,12 +204,13 @@ The review site (tailnet only, ZERNO_SITE_URL in ~/.config/zerno/site.env with Z
                /srv/zerno-site/app on fermi and restarts the
                container of the Dokploy stack zerno/site (deploy/site/compose.yml).
 Only the copies of the frames named leave einstein, never a raw file.`,
-  moments: `zerno moments <push|password|rm|deploy> [<album>] [<title>|<password>]
+  moments: `zerno moments <push|password|rm|deploy> [<album>] [<title> [<cover id>]|<password>]
 
 Family albums for the relatives, open to the internet at https://moments.x9b.dev/<album> behind a password:
-  push <album> [<title>]  the picked frames of the selection of that name: full-size JPEG from OmaRAW (closed first),
+  push <album> [<title> [<cover id>]]  the picked frames of the selection of that name: full-size JPEG from OmaRAW (closed first),
                two smaller copies, two archives (~/.cache/zerno/moments/<album>), copied to fermi; only after the
-               photographer's word. Run again after more edits, it exports only what changed;
+               photographer's word. Run again after more edits, it exports only what changed; the renders
+               \`zerno site apply\` left in full size are taken as they are, the cover stays until another is named;
   password <album> [<password>]  sets the password (10 characters or more) and ends every visit made with the old
                one; without a password prints the one that is set (~/.config/zerno/moments.json, mode 600);
   rm <album>   takes the album off the internet; the files on einstein stay;
@@ -728,6 +729,13 @@ async function cmdSite(sub: string | undefined, arg: string | undefined, rest: s
       const sp = startsPath(dirname(mirrorPath()));
       const starts = readStarts(sp);
       const only = [arg, ...rest].filter(Boolean).map(Number);
+      // the picks of a family album are rendered once, in full size, and `moments push` takes that render
+      const albums = new Map<number, string>();
+      for (const slug of Object.keys(readPasswords())) {
+        const a = await fetch(`${cfg.url}/api/selections/${slug}`);
+        if (a.ok) for (const f of ((await a.json()) as { frames: { id: number; flag: number }[] }).frames) if (f.flag === 1) albums.set(f.id, slug);
+      }
+      const fresh = (id: number) => readyPath(albums.get(id)!, id, "new");
       await applyEdits(
         {
           pending: () => pendingEdits(cfg),
@@ -737,7 +745,17 @@ async function cmdSite(sub: string | undefined, arg: string | undefined, rest: s
             return { ok: a.ok !== false, results: Array.isArray(a.results) ? a.results : [] };
           },
           snapshot: (id, name) => void catalog.apply(id, [{ op: "catalog.saveSnapshot", args: [id, name] }]),
-          publish: (row, exported) => publishRender(cfg, row, exported, dir, tools),
+          publish: async (row, exported) => {
+            const rv = await publishRender(cfg, row, exported, dir, tools);
+            if (albums.has(row.id)) renameSync(fresh(row.id), readyPath(albums.get(row.id)!, row.id, editRevs([row.id]).get(row.id)!.rev));
+            return rv;
+          },
+          full: (id) => {
+            if (!albums.has(id)) return undefined;
+            mkdirSync(dirname(fresh(id)), { recursive: true });
+            return fresh(id);
+          },
+          shrink: (from, to, edge) => void execFileSync(tools.magick, [from, "-resize", `${edge}x${edge}>`, "-quality", "92", to]),
           starts,
           saveStarts: () => writeStarts(sp, starts),
           looks: lookPaths(LOOKS_DIR),
@@ -846,7 +864,18 @@ async function cmdSite(sub: string | undefined, arg: string | undefined, rest: s
   return false;
 }
 
-async function cmdMoments(sub: string | undefined, slug: string | undefined, arg: string | undefined): Promise<boolean> {
+/** edit_rev and path of frames in the catalog, read-only. */
+function editRevs(ids: number[]): Map<number, { rev: number; path: string }> {
+  const db = new DatabaseSync(`file:${catalogPath()}?immutable=1`, { readOnly: true });
+  try {
+    const q = db.prepare("SELECT edit_rev AS rev, path FROM assets WHERE id = ?");
+    return new Map(ids.map((id) => [id, q.get(id) as { rev: number; path: string }]));
+  } finally {
+    db.close();
+  }
+}
+
+async function cmdMoments(sub: string | undefined, slug: string | undefined, arg: string | undefined, cover?: string): Promise<boolean> {
   const URL_ = "https://moments.x9b.dev";
   const host = process.env.ZERNO_SITE_SSH || "mrbzzz@100.96.179.125";
   const port = process.env.ZERNO_SITE_SSH_PORT || "49222";
@@ -868,18 +897,10 @@ async function cmdMoments(sub: string | undefined, slug: string | undefined, arg
           omarawPreflight(o);
           return o;
         },
-        catalog: (ids) => {
-          const db = new DatabaseSync(`file:${catalogPath()}?immutable=1`, { readOnly: true });
-          try {
-            const q = db.prepare("SELECT edit_rev AS rev, path FROM assets WHERE id = ?");
-            return new Map(ids.map((id) => [id, q.get(id) as { rev: number; path: string }]));
-          } finally {
-            db.close();
-          }
-        },
+        catalog: editRevs,
         exiftool: findTools().exiftool,
         out: (l) => console.log(l),
-      });
+      }, cover ? Number(cover) : undefined);
       ssh(`mkdir -p ${home}/data/${slug}`);
       // the photos first, the list that names them after, what is no longer picked last
       const files = ["full", "m", "s", "full.zip", "screen.zip"].map((f) => join(dir, f));
@@ -1032,7 +1053,7 @@ async function main(): Promise<void> {
       ok = await cmdSeries(positionals[0], positionals[1], values.rating);
       break;
     case "moments":
-      ok = await cmdMoments(positionals[0], positionals[1], positionals[2]);
+      ok = await cmdMoments(positionals[0], positionals[1], positionals[2], positionals[3]);
       break;
     case "site":
       ok = await cmdSite(positionals[0], positionals[1], positionals.slice(2));
