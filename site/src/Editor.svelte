@@ -7,10 +7,14 @@
   // strip under it, histogram and tools on the right.
   // Every finished gesture is a step: it goes to the site at once and the agent renders the
   // frame from the RAF when asked to. Until something is touched the render itself is shown.
-  import { onMount, untrack } from "svelte";
+  import { flushSync, onMount, untrack } from "svelte";
   import { cubicOut } from "svelte/easing";
-  import { fade, fly } from "svelte/transition";
+  import { fly } from "svelte/transition";
   import { motion } from "./lib/motion";
+  import { EASE, fitted, flight, over, type Rect } from "./lib/moves";
+  import { unpacked } from "./lib/unpack";
+  import Peek from "./lib/Peek.svelte";
+  import { aspect } from "./lib/look";
   import { CALIB, CALIB_NAMES, COLOR_NAMES, CONTROLS, describe, families, isScaled, lookName, normalize, NO_EDIT, rescale, settingsOf, show, styleKey, styles, withSettings, type CalibKey, type Color, type Control, type Curves, type Edit, type Tone } from "../../src/site/edit";
   import { decide, history, saveEdit } from "./lib/api.svelte";
   import Cropper from "./lib/Cropper.svelte";
@@ -44,8 +48,8 @@
   const RATIOS = [["Original", null], ["Free", null], ["4:5", 4 / 5], ["1:1", 1], ["5:4", 5 / 4], ["3:2", 3 / 2], ["2:3", 2 / 3], ["16:9", 16 / 9]] as const;
 
   /** The largest rectangle of a pixel ratio inside the turned frame, centred. */
-  function centred(q: number, turn: number): Edit["crop"] {
-    const [W, H] = turn % 2 ? [frame.h, frame.w] : [frame.w, frame.h];
+  function centred(q: number, turn: number, f = frame): Edit["crop"] {
+    const [W, H] = turn % 2 ? [f.h, f.w] : [f.w, f.h];
     const fq = q * (H / W);
     let w = 1, h = w / fq;
     if (h > 1) (h = 1), (w = fq);
@@ -59,8 +63,9 @@
     const q = ((e.crop.r - e.crop.l) * W) / ((e.crop.b - e.crop.t) * H);
     return RATIOS.find(([, x]) => x && Math.abs(q / x - 1) < 0.006)?.[1] ?? null;
   }
-  const start0 = (): Edit["crop"] => (original ? null : centred(FOUR_FIVE, 0));
-  const first = (): Edit => ({ ...normalize($state.snapshot(frame.edit) as Edit | null), ...(frame.edit === null ? { crop: start0() } : {}) });
+  const start0 = (f = frame): Edit["crop"] => (original ? null : centred(FOUR_FIVE, 0, f));
+  /** The edit a frame opens with. */
+  const first = (f = frame): Edit => ({ ...normalize($state.snapshot(f.edit) as Edit | null), ...(f.edit === null ? { crop: start0(f) } : {}) });
 
   let draft = $state<Edit>(untrack(first));
   let committed: Edit = untrack(() => normalize($state.snapshot(frame.edit) as Edit | null));
@@ -153,7 +158,7 @@
     // what was picked is what was on the screen: a frame without an edit takes its 4:5 crop along
     if (c.flag === 1 && frame.edit === null && !original) commit("Crop 4:5");
     // a reject goes on to the next frame, a pick stays: the stars come after it
-    if (c.flag === -1) step(1);
+    if (c.flag === -1) wide ? step(1) : glide(1);
   }
 
   // the neighbours' pictures load ahead, both what is shown first and what is drawn on
@@ -161,13 +166,15 @@
     for (const d of [1, -1, 2]) {
       const g = list[k + d];
       if (!g) continue;
-      new Image().src = `/img/${g.id}-m.jpg?v=${g.v}`;
+      if (d !== 2) unpacked(g).catch(() => {});
+      else new Image().src = `/img/${g.id}-m.jpg?v=${g.v}`;
       if (g.rv && g.edit_state === "applied") new Image().src = `/img/${g.id}-r-${g.rv}.jpg`;
     }
   });
 
   onMount(() => {
     looks().then((l) => (allLooks = l));
+    cover();
     document.body.style.overflow = "hidden";
     const resize = () => ((wide = innerWidth >= 900), (narrow = innerWidth <= 1180));
     const key = (e: KeyboardEvent) => {
@@ -419,8 +426,9 @@
   const TITLE: Record<Tool, string> = { ...(PANEL as any), presets: "Presets", filters: "Filters", history: "History" };
   const touchedIn = (k: Tool) => (k === "presets" ? false : k === "filters" ? changedIn("filter") : changedIn(k) || (k === "light" && changedIn("curve")) || (k === "color" && (changedIn("mixer") || changedIn("calib"))));
   function pickTool(k: Tool) {
-    if (home === k && tool === k) folded = !folded;
-    else ((tool = k), (folded = false));
+    if (home === k && tool === k) morph(() => (folded = !folded));
+    else if (folded) (tool = k), morph(() => (folded = false));
+    else tool = k;
   }
   function fold(s: string) {
     open[s] = !open[s];
@@ -431,14 +439,15 @@
     if (cropping) return;
     kept = $state.snapshot(draft) as Edit;
     ratio = ratioOf(draft);
-    before = clean = strip = false;
-    cropping = true;
+    before = strip = false;
+    morph(() => ((clean = false), (cropping = true)));
+    if (!wide) root.querySelector(".cropend .ratio.on")?.scrollIntoView({ inline: "center", block: "nearest" });
     if (!wide) window.history.pushState(null, "", location.href);
   }
   function finishCrop(keep: boolean) {
-    cropping = false;
+    if (!keep && kept) draft = { ...draft, crop: kept.crop, angle: kept.angle, turn: kept.turn };
+    morph(() => (cropping = false));
     if (keep) commit();
-    else if (kept) draft = { ...draft, crop: kept.crop, angle: kept.angle, turn: kept.turn };
     kept = null;
   }
   function endCrop(keep: boolean) {
@@ -462,27 +471,169 @@
     cropped(d === 1 ? "Rotate right" : "Rotate left");
   }
 
-  // the hand on the picture: sideways to the next frame, down to the crop, a tap hides
-  // everything but the frame, a held finger shows it before the edit
-  let t0: { x: number; y: number } | null = null;
+  // --- the picture under the hand and its moves; transforms only, straight on the element ---
+  let track = $state<HTMLElement>();
+  // the ready copy of this frame lies over the stage until the stage has developed it
+  let covering = $state(true);
+  let coverTimer: ReturnType<typeof setTimeout> | undefined;
+  function cover() {
+    covering = true;
+    clearTimeout(coverTimer);
+    coverTimer = setTimeout(() => (covering = false), 4000);
+  }
+  function developed(id: number) {
+    onceDrawn?.();
+    if (covering && !real && id === frame.id) requestAnimationFrame(() => id === frame.id && (covering = false));
+  }
+  function renderShown(e: Event) {
+    const id = frame.id;
+    (e.currentTarget as HTMLImageElement).decode().catch(() => {}).then(() => id === frame.id && requestAnimationFrame(() => (covering = false)));
+  }
+  const around = $derived((wide ? (covering ? [k] : []) : [k - 1, k, k + 1]).filter((i) => list[i]).map((i) => ({ f: list[i], shift: i - k })));
+
+  /** Where the photo stands on the screen; in the crop, where the part that is kept stands. */
+  function photo(): Rect {
+    const box = track!.getBoundingClientRect();
+    const whole = fitted(box, shown.w ? shown.w / shown.h : aspect(frame, draft));
+    if (!cropping || !draft.crop) return whole;
+    const c = draft.crop;
+    return { x: whole.x + c.l * whole.w, y: whole.y + c.t * whole.h, w: (c.r - c.l) * whole.w, h: (c.b - c.t) * whole.h };
+  }
+  let onceDrawn: (() => void) | null = null;
+  /** A change of the room or of the crop: the photo goes to its new place instead of jumping there. */
+  function morph(change: () => void) {
+    if (!track || wide || !motion(1) || !shown.w) return change();
+    const a = photo(), box0 = track.getBoundingClientRect();
+    flushSync(change);
+    const box1 = track.getBoundingClientRect(), t = track;
+    const run = () => {
+      onceDrawn = null;
+      clearTimeout(late);
+      t.style.transform = "";
+      flushSync();
+      const box = t.getBoundingClientRect();
+      t.style.transformOrigin = "0 0";
+      t.animate([{ transform: over(box, photo(), a) }, { transform: "none" }], { duration: 200, easing: EASE });
+    };
+    // the render from the RAF is laid out at once, the stage draws a moment later
+    const late = setTimeout(run, 150);
+    if (real) return run();
+    t.style.transform = `translate3d(0, ${(box0.top + box0.bottom - box1.top - box1.bottom) / 2}px, 0)`;
+    onceDrawn = run;
+  }
+
+  // the hand: sideways to the next frame, which comes along beside it, down to the crop, a tap
+  // hides everything but the frame, a held finger shows it before the edit
+  let t0: { x: number; y: number; t: number; axis: "" | "x" | "y"; /** the touch caught a move: it is no tap */ caught: boolean } | null = null;
   let hold: ReturnType<typeof setTimeout> | undefined;
+  let gliding: (() => void) | null = null;
+  const put = (x: number, y = 0) => track && (track.style.transform = x || y ? `translate3d(${x}px, ${y}px, 0)` : "");
   function down(e: PointerEvent) {
     if (cropping || (e.pointerType === "mouse" && wide)) return;
-    t0 = { x: e.clientX, y: e.clientY };
+    const caught = !!gliding;
+    gliding?.();
+    t0 = { x: e.clientX, y: e.clientY, t: e.timeStamp, axis: "", caught };
     hold = setTimeout(() => (before = true), 350);
   }
   function drift(e: PointerEvent) {
-    if (t0 && !before && Math.hypot(e.clientX - t0.x, e.clientY - t0.y) > 10) clearTimeout(hold);
+    if (!t0 || before) return;
+    const dx = e.clientX - t0.x, dy = e.clientY - t0.y;
+    if (!t0.axis && Math.hypot(dx, dy) > 10) {
+      clearTimeout(hold);
+      t0.axis = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
+      flushSync(() => (moving = t0!.axis === "x"));
+    }
+    if (t0.axis === "x") put(list[k + (dx < 0 ? 1 : -1)] ? dx : dx * 0.25);
+    else if (t0.axis === "y") put(0, Math.max(0, Math.min(dy, 200)) * 0.3);
+  }
+  // the neighbours show only while the picture moves
+  let moving = $state(false);
+  function back() {
+    const from = track?.style.transform;
+    put(0);
+    if (from) track!.animate([{ transform: from }, { transform: "none" }], { duration: motion(180), easing: EASE }).finished.then(() => !gliding && !t0 && (moving = false)).catch(() => {});
+    else moving = false;
+  }
+  function glide(d: 1 | -1, from = 0) {
+    gliding?.();
+    const g = list[k + d];
+    if (!g || !track) return back(), step(d);
+    const W = track.clientWidth + 16, ms = motion(Math.max(110, Math.min(200, (W - Math.abs(from)) * 0.6)));
+    flushSync(() => (moving = true));
+    const go = track.animate([{ transform: `translate3d(${from}px, 0, 0)` }, { transform: `translate3d(${-d * W}px, 0, 0)` }], { duration: ms, easing: EASE, fill: "forwards" });
+    put(0);
+    // another touch ends the move at once: the hand never waits for it
+    gliding = () => {
+      gliding = null;
+      flushSync(() => {
+        cover();
+        moving = false;
+        move(g);
+      });
+      go.cancel();
+    };
+    go.onfinish = () => gliding?.();
   }
   function lift(e: PointerEvent) {
     clearTimeout(hold);
     if (!t0) return;
-    const dx = e.clientX - t0.x, dy = e.clientY - t0.y;
+    const { axis, caught } = t0, dx = e.clientX - t0.x, dy = e.clientY - t0.y, v = dx / Math.max(1, e.timeStamp - t0.t);
     t0 = null;
     if (before) return void (before = false);
-    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) step(dx < 0 ? 1 : -1);
-    else if (dy > 90) openCrop();
-    else if (Math.hypot(dx, dy) < 10) clean = !clean;
+    if (axis === "x" && Math.abs(dx) > 30 && (Math.abs(dx) > innerWidth * 0.22 || Math.abs(v) > 0.35)) glide(dx < 0 ? 1 : -1, dx);
+    else if (axis === "y" && dy > 90) (put(0), openCrop());
+    else if (axis) back();
+    else if (!caught) clean = !clean;
+  }
+  function lost() {
+    clearTimeout(hold);
+    before = false;
+    t0 = null;
+    back();
+  }
+
+  // the photo grows out of its tile and goes back into it, the page around it fades
+  const CHROME = ".ptop, .panel, .ptabs, .over, .note, .left, .right, .bar, .verdict, .strip";
+  function tileOf(scroll = false): DOMRect | null {
+    const tile = document.querySelector(`.cell[data-id="${at}"]`);
+    if (scroll) tile?.scrollIntoView({ block: "nearest" });
+    const b = tile?.getBoundingClientRect();
+    return b && b.bottom > 0 && b.top < innerHeight && b.width ? b : null;
+  }
+  function between(node: HTMLElement, { out }: { out: boolean }) {
+    const ms = motion(out ? 190 : 230), tile = tileOf(out);
+    if (!tile || !track || !ms) return { duration: motion(140), css: (t: number) => `opacity: ${t}` };
+    const q = out && shown.w && !cropping ? shown.w / shown.h : lastQ;
+    flight(track, fitted(track.getBoundingClientRect(), q), tile, ms, out);
+    const o = { duration: ms, easing: "linear", fill: (out ? "forwards" : "none") as FillMode };
+    node.animate([{ backgroundColor: "rgba(0,0,0,0)" }, { backgroundColor: "#000" }], { ...o, direction: out ? "reverse" : "normal" });
+    for (const e of node.querySelectorAll(CHROME)) e.animate([{ opacity: 0 }, { opacity: 1 }], { ...o, direction: out ? "reverse" : "normal" });
+    return { duration: ms };
+  }
+  let lastQ = untrack(() => aspect(frame, draft));
+
+  // a control under the finger leaves only itself and the photo on the screen; the class goes on
+  // with the first real move, so a tap and a scroll of the panel change nothing
+  let root: HTMLElement;
+  let grip: { x: number; y: number; el: Element } | null = null;
+  let sliding = false;
+  function gripDown(e: PointerEvent) {
+    const el = (e.target as Element).closest?.(".sl, .ruler, .cv .box");
+    grip = el ? { x: e.clientX, y: e.clientY, el: el.closest(".row, .rs, .cv")! } : null;
+  }
+  function gripMove(e: PointerEvent) {
+    if (!grip || sliding || Math.hypot(e.clientX - grip.x, e.clientY - grip.y) < 4) return;
+    sliding = true;
+    grip.el.classList.add("live");
+    root.classList.add("sliding");
+  }
+  function gripUp() {
+    if (sliding) {
+      grip!.el.classList.remove("live");
+      root.classList.remove("sliding");
+    }
+    grip = null;
+    sliding = false;
   }
   const day = $derived(new Date(frame.captured.slice(0, 10)).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }));
   const status = $derived(before ? "Before the edit" : real ? "Render from the RAF" : frame.edit_state === "pending" ? "Preview · the agent has not rendered it yet" : "Preview");
@@ -492,11 +643,14 @@
 
 {#snippet picture()}
   <div class="pic">
-    <Stage {frame} edit={view} crop={!cropping} {before} bind:shown onhistogram={(h) => (hist = h)} onerror={(m) => (error = m)} />
-    {#if real}<img class="real" src="/img/{frame.id}-r-{frame.rv}.jpg" alt="" draggable="false" />{/if}
-    {#if cropping && !before && shown.w}
-      <Cropper bind:crop={draft.crop} {ratio} w={shown.w} h={shown.h} onend={() => cropped()} />
-    {/if}
+    <div class="track" bind:this={track}>
+      <Stage {frame} edit={view} crop={!cropping} {before} bind:shown onhistogram={(h) => (hist = h)} onerror={(m) => (error = m)} ondrawn={developed} busy={() => !wide && (!!t0?.axis || !!gliding)} />
+      {#if real}<img class="real" src="/img/{frame.id}-r-{frame.rv}.jpg" alt="" draggable="false" onload={renderShown} />{/if}
+      {#each around as { f, shift } (f.id)}<Peek frame={f} edit={first(f)} {shift} on={shift ? moving : covering} wait={shift ? 350 : 1500} quiet={() => !sliding && !t0 && !gliding} />{/each}
+      {#if cropping && !before && shown.w}
+        <Cropper bind:crop={draft.crop} {ratio} w={shown.w} h={shown.h} onend={() => cropped()} />
+      {/if}
+    </div>
     {#if error}<div class="err">{error}</div>{/if}
     {#if !clean && !cropping}
       <div class="over" onpointerdown={(e) => e.stopPropagation()} onpointerup={(e) => e.stopPropagation()} role="presentation">
@@ -597,7 +751,8 @@
   {/each}
 {/snippet}
 
-<div class={["ed", wide ? "wide" : "phone", clean && "clean", cropping && "cropping"]} in:fade={{ duration: motion(180) }}>
+<div class={["ed", wide ? "wide" : "phone", clean && "clean", cropping && "cropping"]} bind:this={root} in:between={{ out: false }} out:between={{ out: true }}
+  onpointerdowncapture={gripDown} onpointermovecapture={gripMove} onpointerupcapture={gripUp} onpointercancelcapture={gripUp} role="presentation">
   {#if wide}
     {#if !clean}
       <aside class="left">
@@ -667,7 +822,7 @@
       </div>
       {#if strip}<div in:fly={{ y: -20, duration: motion(160) }}><Filmstrip {list} current={frame} go={(f) => ((strip = false), move(f))} h={76} /></div>{/if}
     {/if}
-    <div class="frame" onpointerdown={down} onpointermove={drift} onpointerup={lift} onpointercancel={() => (clearTimeout(hold), (before = false), (t0 = null))} role="presentation">{@render picture()}</div>
+    <div class="frame" onpointerdown={down} onpointermove={drift} onpointerup={lift} onpointercancel={lost} role="presentation">{@render picture()}</div>
     {#if !clean && !cropping}
       {#if !folded}
         <div class={["panel", (tool === "presets" || tool === "filters") && "flush"]} in:fly={{ y: 60, duration: motion(180), easing: cubicOut }}>
@@ -727,6 +882,7 @@
 <style>
   .ed { position: fixed; inset: 0; background: #000; z-index: 30; }
   .pic { position: absolute; inset: 0; }
+  .track { position: absolute; inset: 0; }
   .real { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
   .toast { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); background: rgba(30, 30, 30, .92); padding: 8px 16px; border-radius: 18px; font-size: 14px; }
   .link { background: none; border: 0; color: var(--acc); font-size: 12px; text-transform: none; letter-spacing: 0; float: right; }
@@ -767,7 +923,7 @@
   .fold { background: none; border: 0; padding: 0; font-weight: 600; font-size: 13px; flex: 1; text-align: left; }
   .eye { flex: none; display: grid; place-items: center; background: none; border: 0; padding: 0; color: var(--dim); touch-action: manipulation; }
   .eye :global(svg) { width: 17px; height: 17px; }
-  .phone .eye { width: 40px; height: 44px; margin-right: -10px; } .phone .eye :global(svg) { width: 21px; height: 21px; }
+  .phone .eye { width: 48px; height: 52px; margin-right: -10px; } .phone .eye :global(svg) { width: 25px; height: 25px; }
   .eye.shut { color: var(--acc); }
   .rs { background: none; border: 0; color: var(--dim); font-size: 12px; }
   .fold i { font-style: normal; color: var(--dim); }
@@ -775,41 +931,54 @@
 
   /* phone */
   .phone { display: flex; flex-direction: column; }
-  .ptop { display: flex; align-items: center; justify-content: space-between; padding: calc(env(safe-area-inset-top) + 2px) 4px 0; }
+  .ptop { position: relative; z-index: 1; display: flex; align-items: center; justify-content: space-between; padding: calc(env(safe-area-inset-top) + 2px) 4px 0; }
   .ptop .acts { gap: 0; }
-  .ic { width: 44px; height: 44px; border: 0; padding: 0; background: none; display: inline-flex; align-items: center; justify-content: center; touch-action: manipulation; user-select: none; }
+  .ic { width: 50px; height: 52px; border: 0; padding: 0; background: none; display: inline-flex; align-items: center; justify-content: center; touch-action: manipulation; user-select: none; }
+  .ic :global(svg) { width: 26px; height: 26px; }
   .ic:disabled { opacity: .3; }
-  .count { height: 36px; padding: 0 12px; border-radius: 18px; border: 1px solid var(--line); background: none; font-size: 13px; color: var(--dim); display: inline-flex; align-items: center; gap: 7px; font-variant-numeric: tabular-nums; }
+  .ic:active, .ptabs button:active, .open:active, .cropbtn:active { opacity: .55; }
+  .count { height: 42px; padding: 0 14px; border-radius: 21px; border: 1px solid var(--line); background: none; font-size: 15px; color: var(--dim); display: inline-flex; align-items: center; gap: 7px; font-variant-numeric: tabular-nums; }
   .count.on { color: var(--acc); border-color: var(--acc); }
-  .phone .frame { position: relative; flex: 1; min-height: 0; margin: 4px 0; touch-action: none; user-select: none; }
-  .cropbtn { position: absolute; right: 8px; bottom: 0; width: 46px; height: 46px; padding: 0; border-radius: 50%; display: grid; place-items: center; touch-action: manipulation; }
+  .phone .frame { position: relative; flex: 1; min-height: 0; margin: 2px 0 4px; touch-action: none; user-select: none; }
+  .cropbtn { flex: none; width: 54px; height: 54px; padding: 0; border-radius: 50%; display: grid; place-items: center; touch-action: manipulation; }
+  .cropbtn :global(svg) { width: 26px; height: 26px; }
+  .phone .over { left: 10px; right: 10px; justify-content: space-between; }
   .cropbtn.ch { color: var(--acc); }
   /* room at the sides: the corners stay off the edges, where Android takes a swipe for Back */
   .phone.cropping .frame { margin: calc(env(safe-area-inset-top) + 14px) 22px 14px; }
-  .pcrop { padding: 0 6px calc(env(safe-area-inset-bottom) + 4px); }
+  .pcrop { position: relative; z-index: 1; background: #000; padding: 0 6px calc(env(safe-area-inset-bottom) + 8px); display: flex; flex-direction: column; gap: 8px; }
   .cropend { display: flex; align-items: center; gap: 4px; }
-  .cropend .ratios { flex: 1; min-width: 0; gap: 0; }
-  .cropend .ratio { height: 44px; border: 0; padding: 0 11px; font-size: 14px; color: var(--dim); }
+  .cropend .ratios { flex: 1; min-width: 0; gap: 8px; padding: 0 10px; mask-image: linear-gradient(90deg, transparent, #000 14px, #000 calc(100% - 22px), transparent); }
+  .cropend .ratio { height: 48px; border-radius: 12px; padding: 0 15px; font-size: 16px; }
   .cropend .ratio.on { color: var(--acc); }
-  .yes { color: var(--acc); }
+  .cropend .ic { flex: none; width: 56px; height: 56px; border: 1px solid var(--line); border-radius: 50%; }
+  .cropend .ic :global(svg) { width: 28px; height: 28px; }
+  .cropend .yes { color: var(--acc); border-color: var(--acc); }
+  .phone .turns :global(.i) { width: 56px !important; height: 56px !important; } .phone .turns :global(svg) { width: 26px; height: 26px; }
   /* one height for every tool, so the picture stays where it is */
-  .panel { height: 268px; display: flex; flex-direction: column; border-top: 1px solid var(--hair); }
-  .phead { display: flex; align-items: center; gap: 8px; height: 44px; flex: none; padding: 0 14px; }
-  .phead b { flex: 1; font-size: 15px; font-weight: 600; }
-  .open { height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: none; font-size: 13px; display: inline-flex; align-items: center; gap: 6px; }
-  .open :global(svg) { width: 16px; height: 16px; }
+  .panel { position: relative; z-index: 1; background: #000; height: 312px; display: flex; flex-direction: column; border-top: 1px solid var(--hair); }
+  @media (max-height: 760px) { .panel { height: 268px; } }
+  .phead { display: flex; align-items: center; gap: 8px; height: 54px; flex: none; padding: 0 14px; }
+  .phead b { flex: 1; font-size: 17px; font-weight: 600; }
+  .open { height: 42px; padding: 0 15px; border: 1px solid var(--line); border-radius: 12px; background: none; font-size: 15px; display: inline-flex; align-items: center; gap: 6px; }
+  .open :global(svg) { width: 19px; height: 19px; }
   .open.ch { border-color: var(--acc); color: var(--acc); }
-  .open.done { border-radius: 16px; }
+  .open.done { border-radius: 21px; }
   .pbody { flex: 1; min-height: 0; overflow: hidden auto; padding: 0 14px 6px; scrollbar-width: none; }
   .pbody::-webkit-scrollbar { display: none; }
   .flush .pbody { padding: 0; display: flex; flex-direction: column; overflow: hidden; }
-  .ptabs { display: grid; grid-template-columns: repeat(5, 1fr); border-top: 1px solid var(--hair); padding: 0 4px calc(env(safe-area-inset-bottom) + 4px); }
-  .ptabs button { position: relative; background: none; border: 0; height: 56px; padding: 0; font-size: 11px; font-weight: 500; color: var(--dim); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; touch-action: manipulation; }
+  .ptabs { position: relative; z-index: 1; background: #000; display: grid; grid-template-columns: repeat(5, 1fr); border-top: 1px solid var(--hair); padding: 0 4px calc(env(safe-area-inset-bottom) + 4px); }
+  .ptabs button { position: relative; background: none; border: 0; height: 64px; padding: 0; font-size: 13px; font-weight: 500; color: var(--dim); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; touch-action: manipulation; }
+  .ptabs :global(svg) { width: 26px; height: 26px; }
   .ptabs button.on { color: var(--fg); box-shadow: inset 0 2px 0 var(--acc); }
-  .ptabs i { position: absolute; left: calc(50% + 13px); top: 9px; width: 6px; height: 6px; border-radius: 50%; background: var(--acc); }
+  .ptabs i { position: absolute; left: calc(50% + 14px); top: 9px; width: 7px; height: 7px; border-radius: 50%; background: var(--acc); }
   .info { font-size: 13px; color: var(--dim); margin: 0 0 8px; line-height: 1.5; }
-  .mi { display: flex; justify-content: space-between; align-items: center; width: 100%; height: 48px; border: 0; border-top: 1px solid var(--hair); background: none; text-align: left; font-size: 15px; padding: 0 2px; }
+  .mi { display: flex; justify-content: space-between; align-items: center; width: 100%; height: 56px; border: 0; border-top: 1px solid var(--hair); background: none; text-align: left; font-size: 15px; padding: 0 2px; }
   .mi:disabled { opacity: .4; }
+
+  /* the tool that comes in place of another; a quiet moment, nothing is laid out for it */
+  .phead, .pbody { animation: come .16s both; }
+  @keyframes come { from { opacity: 0; } }
 
   /* shared tools */
   .crop-tools { display: flex; flex-direction: column; gap: 8px; }
@@ -819,12 +988,13 @@
   .ratio.on { border-color: var(--acc); color: var(--acc); }
   .turns { display: flex; align-items: center; gap: 6px; }
   .level { flex: 1; min-width: 0; }
-  .amount { display: flex; align-items: center; gap: 8px; font-size: 13px; flex: 1; min-width: 0; min-height: 28px; --label: 104px; }
+  .amount { display: flex; align-items: center; gap: 8px; font-size: 13px; flex: 1; min-width: 0; min-height: 28px; --label: 116px; }
   .amount > :global(.row) { flex: 1; min-width: 0; }
   .wide .amount { flex: none; align-items: flex-start; } .wide .amount .eye { margin-top: 5px; }
   .amount.none { color: var(--dim); }
   .stepper { display: flex; align-items: center; justify-content: space-between; border: 1px solid var(--line); border-radius: 10px; height: 34px; flex: none; }
   .stepper button { width: 44px; height: 32px; border: 0; background: none; font-size: 18px; line-height: 1; }
+  .phone .stepper { height: 44px; border-radius: 12px; } .phone .stepper button { width: 54px; height: 42px; font-size: 24px; } .phone .stepper span { font-size: 16px; }
   .stepper span { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-variant-numeric: tabular-nums; min-width: 68px; justify-content: center; }
   .stepper :global(svg) { width: 15px; height: 15px; color: var(--dim); }
   .pg { margin: 14px 0 6px; }

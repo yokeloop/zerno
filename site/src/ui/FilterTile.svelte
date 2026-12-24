@@ -37,4 +37,5 @@
   .n, .s { font-size: 11px; color: var(--dim); margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .s { font-size: 10px; color: var(--faint); margin-top: 0; }
   .on .n { color: var(--fg); }
+  @media (pointer: coarse) { .n { font-size: 13px; } .s { font-size: 12px; } .ct { font-size: 12px; } .dots button { height: 26px; } .dots button::before { width: 10px; height: 10px; } }
 </style>

@@ -17,3 +17,14 @@ input { font: inherit; color: inherit; }
 .muted { color: var(--dim); }
 /* what lies over a picture: see-through, so the picture stays whole under it */
 .glass { background: rgba(0, 0, 0, .5); border: 1px solid rgba(255, 255, 255, .14); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+
+/* a control under the finger: only it and the photo stay (photographer, 2026-12-24). Opacity alone
+   changes, and what is gone is not painted over the moving picture either. */
+.ed :is(.ptop, .ptabs, .phead, .pbody > *, .over, .note, .strip:not(.ruler > .strip), .cropend, .turns > *, .amount > *, .left, .bar, .verdict, .foot, .head, .sect > *, .right > *) { transition: opacity .16s, visibility .16s; }
+.phone.sliding :is(.ptop, .ptabs, .phead:not(:has(.live)), .pbody > :not(.live), .over, .note, .strip:not(.ruler > .strip), .cropend, .turns > :not(:has(.live)), .amount > :not(.live)) { opacity: 0; visibility: hidden; }
+.phone.sliding .panel { border-color: transparent; }
+.wide.sliding :is(.left, .bar, .verdict, .strip:not(.ruler > .strip), .note, .foot, .head, .sect > :not(.live), .right > :not(.scroll, .amount, :first-child), .amount > :not(.live)) { opacity: .12; }
+.wide.sliding .over { opacity: 0; }
+.sliding .live .label { color: var(--fg); }
+
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }

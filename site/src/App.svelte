@@ -12,6 +12,8 @@
   import Agent from "./Agent.svelte";
   import Editor from "./Editor.svelte";
   import Grid from "./Grid.svelte";
+  import { motion } from "./lib/motion";
+  import { EASE } from "./lib/moves";
   import { loadSeries, pub } from "./lib/posts.svelte";
   import Albums from "./Albums.svelte";
   import Compose from "./Compose.svelte";
@@ -147,6 +149,19 @@
     const on = opened, s = sel;
     untrack(() => (walk = !on || !s ? [] : shown.includes(current!) ? shown : s.frames));
   });
+  // from screen to screen: a step deeper comes from the right, a step back from the left, a tab
+  // only fades. The new screen is there at once and answers while it settles.
+  let content = $state<HTMLElement>();
+  const place = $derived(url.pathname);
+  let was = location.pathname;
+  const depth = (p: string) => p.split("/").filter(Boolean).length;
+  $effect(() => {
+    const to = place;
+    if (to === was || !content) return;
+    const d = [was, to].some((p) => depth(p) > 1) ? Math.sign(depth(to) - depth(was)) : 0;
+    was = to;
+    content.animate([{ opacity: 0, transform: d && !wide ? `translate3d(${d * 28}px, 0, 0)` : "none" }, { opacity: 1, transform: "none" }], { duration: motion(180), easing: EASE });
+  });
   const waiting = $derived(status?.waiting.length ?? 0);
   const synced = $derived.by(() => {
     if (!syncedAt) return "not yet";
@@ -167,7 +182,7 @@
   {#if wide}
     <Sidebar list={list ?? []} here={url.pathname} {waiting} {synced} offline={net.offline} {go} />
   {/if}
-  <div class="content">
+  <div class="content" bind:this={content}>
     {#if error && !list}
       <div class="fail">
         <Mark size={56} />

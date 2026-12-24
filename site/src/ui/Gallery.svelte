@@ -97,6 +97,8 @@
   .tiles { display: flex; gap: 8px; --tile: 84px; }
   p { font-size: 13px; color: var(--dim); margin: 0; max-width: 220px; line-height: 1.45; }
   .gal:not(.wide) .nav { padding: 0 10px; }
+  .gal:not(.wide) .nav button { height: 44px; padding: 0 14px; font-size: 15px; border-radius: 12px; }
+  .gal:not(.wide) .tiles { --tile: 104px; gap: 10px; }
   .wide .nav { flex-wrap: wrap; padding-bottom: 8px; border-bottom: 1px solid var(--hair); }
   .wide .nav button { height: 28px; padding: 0 9px; font-size: 12px; border-radius: 8px; }
   .wide .run { flex-direction: column; gap: 18px; overflow: hidden auto; padding: 12px 2px 40vh; flex: 1; min-height: 0; }

@@ -41,10 +41,10 @@
   .sl::-moz-range-track { height: 3px; border-radius: 2px; background: var(--trk); }
   .sl::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; border-radius: 50%; background: #d9d9d9; margin-top: -4.5px; box-shadow: 0 0 0 2px #1b1b1b; }
   .sl::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50%; background: #d9d9d9; border: 2px solid #1b1b1b; }
-  .line { grid-template-columns: var(--label, 86px) 1fr 52px; column-gap: 10px; height: 36px; padding: 0; }
-  .line .label { grid-row: 1; height: 36px; font-size: 14px; touch-action: manipulation; }
-  .line .val { grid-row: 1; grid-column: 3; width: 52px; padding: 1px 0; font-size: 14px; }
-  .line .sl { grid-row: 1; grid-column: 2; height: 36px; touch-action: pan-y; }
-  .line .sl::-webkit-slider-thumb { width: 20px; height: 20px; margin-top: -8.5px; box-shadow: 0 0 0 3px #000; }
-  .line .sl::-moz-range-thumb { width: 20px; height: 20px; border: 3px solid #000; }
+  .line { grid-template-columns: var(--label, 94px) 1fr 54px; column-gap: 10px; height: 42px; padding: 0; }
+  .line .label { grid-row: 1; height: 42px; font-size: 15px; touch-action: manipulation; }
+  .line .val { grid-row: 1; grid-column: 3; width: 54px; padding: 1px 0; font-size: 15px; }
+  .line .sl { grid-row: 1; grid-column: 2; height: 42px; touch-action: pan-y; }
+  .line .sl::-webkit-slider-thumb { width: 24px; height: 24px; margin-top: -10.5px; box-shadow: 0 0 0 3px #000; }
+  .line .sl::-moz-range-thumb { width: 24px; height: 24px; border: 3px solid #000; }
 </style>

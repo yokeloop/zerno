@@ -54,7 +54,7 @@
     {#if g.place}<div class="caps place">{g.place} · {g.frames.length}</div>{/if}
     <div class={["grid", original && "rows"]}>
       {#each g.frames as f (f.id)}
-        <button class={["cell", f.flag === 1 && "pick", f.flag === -1 && "rej"]} style:--q={original ? aspect(f, f.edit).toFixed(4) : undefined} onclick={() => open(f)}>
+        <button data-id={f.id} class={["cell", f.flag === 1 && "pick", f.flag === -1 && "rej"]} style:--q={original ? aspect(f, f.edit).toFixed(4) : undefined} onclick={() => open(f)}>
           <Pic frame={f} size="s" fit />
           <span class="cap">{f.place || "Place not set"}<br />{day(f)}</span>
           <span class="marks">

@@ -7,11 +7,12 @@
   import { geometryOf, NEUTRAL_BASE, NO_EDIT, type Edit } from "../../../src/site/edit";
   import { Engine, type Histogram } from "./gl/engine";
   import { loadLut } from "./looks";
+  import { unpacked } from "./unpack";
   import type { Frame } from "./types";
 
-  let { frame, edit, crop = true, before = false, shown = $bindable({ w: 0, h: 0 }), onhistogram, onerror }: {
-    frame: Frame; edit: Edit; crop?: boolean; before?: boolean; shown?: { w: number; h: number };
-    onhistogram?: (h: Histogram) => void; onerror?: (m: string) => void;
+  let { frame, edit, crop = true, before = false, shown = $bindable({ w: 0, h: 0 }), busy, onhistogram, onerror, ondrawn }: {
+    frame: Frame; edit: Edit; crop?: boolean; before?: boolean; shown?: { w: number; h: number }; /** the picture is moving under the finger */ busy?: () => boolean;
+    onhistogram?: (h: Histogram) => void; onerror?: (m: string) => void; /** the picture of this frame is on the canvas */ ondrawn?: (id: number) => void;
   } = $props();
 
   let box: HTMLDivElement | undefined = $state();
@@ -40,18 +41,22 @@
   $effect(() => {
     if (!live) return;
     const f = frame;
-    let gone = false;
-    const img = new Image();
-    img.decoding = "async";
-    img.onload = () => {
-      if (gone) return;
-      engine!.setBase(img, f.start ?? NEUTRAL_BASE);
-      onerror?.("");
-      held = f.id;
+    let gone = false, t: ReturnType<typeof setTimeout>;
+    const load = async () => {
+      // the hand first: a frame flicked past is never developed, a new one waits for the finger
+      if (busy?.()) return void (t = setTimeout(load, 60));
+      try {
+        const base = await unpacked(f);
+        if (gone) return;
+        engine!.setBase(base, f.start ?? NEUTRAL_BASE);
+        onerror?.("");
+        held = f.id;
+      } catch {
+        if (!gone) onerror?.("the copy of the frame did not load");
+      }
     };
-    img.onerror = () => !gone && onerror?.("the copy of the frame did not load");
-    img.src = `/img/${f.id}-m.jpg?v=${f.v}`;
-    return () => (gone = true);
+    t = setTimeout(load, busy && held ? 70 : 0);
+    return () => ((gone = true), clearTimeout(t));
   });
   onDestroy(() => engine?.destroy());
 
@@ -83,6 +88,7 @@
       c.style.width = `${dw * k}px`;
       c.style.height = `${dh * k}px`;
       shown = { w: dw * k, h: dh * k };
+      ondrawn?.(held);
       clearTimeout(histTimer);
       if (onhistogram) histTimer = setTimeout(() => onhistogram!(engine!.histogram(e)), 60);
     }));

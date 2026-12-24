@@ -67,8 +67,8 @@
   .mark { position: absolute; left: 50%; top: 2px; bottom: 2px; width: 2px; margin-left: -1px; background: var(--acc); border-radius: 1px; }
   .compact { position: relative; }
   .compact .v { position: absolute; z-index: 1; top: 0; padding: 0 10px; }
-  .compact .v b { font-size: 13px; line-height: 20px; }
-  .compact .ruler { height: 48px; }
-  .compact .strip { top: 14px; }
-  .compact .mark { top: 21px; }
+  .compact .v b { font-size: 17px; line-height: 24px; }
+  .compact .ruler { height: 60px; }
+  .compact .strip { top: 22px; }
+  .compact .mark { top: 28px; }
 </style>

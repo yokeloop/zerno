@@ -71,7 +71,8 @@
 </div>
 
 <style>
-  .box { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); touch-action: none; }
+  .box { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); touch-action: none; animation: come .2s both; }
+  @keyframes come { from { opacity: 0; } }
   .shade { position: absolute; inset: 0; background: rgba(0, 0, 0, .62); pointer-events: none; }
   .crop { position: absolute; outline: 1px solid rgba(255, 255, 255, .9); cursor: move; touch-action: none; }
   .thirds { position: absolute; inset: 0; pointer-events: none; opacity: .5;

@@ -25,4 +25,12 @@
   .x.on { color: var(--rej); } .p.on { color: var(--pick); }
   .x.on :global(path), .p.on :global(path) { stroke-width: 3; }
   @media (hover: hover) { button:hover { color: var(--fg); } .s:hover { color: var(--star); } .x:hover { color: var(--rej); } .p:hover { color: var(--pick); } }
+  /* the hand on the phone: larger, and the decision answers with a short beat */
+  @media (pointer: coarse) {
+    .dec { height: 54px; border-radius: 27px; } button { height: 52px; }
+    .x, .p { width: 54px; } .x :global(svg), .p :global(svg) { width: 27px; height: 27px; }
+    .s { width: 35px; } .s :global(svg) { width: 24px; height: 24px; }
+  }
+  .on :global(svg) { animation: beat .22s cubic-bezier(.2, .7, .2, 1); }
+  @keyframes beat { 40% { transform: scale(1.3); } }
 </style>
