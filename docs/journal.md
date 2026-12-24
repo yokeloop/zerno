@@ -4,6 +4,19 @@ Newest first. Written by `/journal` (`.claude/skills/journal/SKILL.md`); times a
 
 ## 2026-12-24
 
+### 15:25 UTC — grain is open behind the Telegram login, the family album is a publication, ten drafts and new selections for January
+
+**What done:** The family album went out (342 photos, `moments.x9b.dev/family`), its page got a card under the link, icons, a swipe up to close, a grid without captions. Then the login of `photo.x9b.dev` was switched on by section 2 of `docs/handoff/2026-12-24-grain-login.md`: the site is on the open internet, the commands and the bot use `grain-agent.x9b.dev` (tailnet only). The photographer got in with Chrome. A selection published as a page of its own is a second kind of publication in Albums and in the queue. The queue shows two or three months on a wide screen. All edits waiting on the site (56 and 3 more) are in the RAF.
+**Frames:** new on the site: `vertical-bangkok` +21 (skytrain viaducts, the river, bars, people), `in-a-hurry` 12, `on-the-wire` 11, `low-flight` 12 (Bali from a helicopter). Frames 80–111 (2026-09-01 … 03) had no place, the pictures are Bangkok: keyword `Бангкок` set.
+**Posts:** 035 published. Ten drafts, none approved: Beware Bike 04, 05, Last Call 03, Two Wheels 02, Night Walk 06, Slow Capital 02, Fight Night 03, One Window 01, 02, Window Shopping 01; the site proposes 1–3 and 17–23 January. Still without a post: 24–31 January.
+**Code:** `src/site/{auth,server,store,compose,client}.ts`, `src/cli.ts`, `site/src/{Albums,Queue,Login,Grid,App}.svelte`, `site/src/ui/Calendar.svelte`, `src/moments/`, `moments/`; `~/grain/bot/{bot,door}.go`; passports of fermi and dirac.
+**Photographer's decisions:** grain is for one person: «Решение только для меня. А вот другие люди к этому иметь доступ не будут»; an album is a publication next to the posts, closed or open; OmaRAW is not replaced now (research: Derive `b4jaa0s1`); no invented captions in albums.
+**Gotcha worth keeping:** In a chat that is already open a `t.me/<bot>?start=` link only shows a Start button, nothing reaches the bot until it is pressed; the bot now asks about a waiting login on any message.
+**Wrong turn:** new frames of riders in Phuket: nearly all are neighbours of frames the photographer had rejected in `two-wheels`.
+**Still open:** the bot's app window is empty in Telegram on the laptop (Hyprland, webkit2gtk-4.1), the page itself loads in the same engine; not tried on the phone yet. The grain canvas lacks the new Albums, Queue and Login text.
+**Next:** the photographer sorts the four selections, composes and approves; then drafts from the new picks for 24–31 January. Ask: may Window Shopping 02 mix Thailand (8) and Laos (4). Update the grain canvas (PAlbums, PQueue, DQueue).
+**Commit:** `git log e5f6352..`, all of this session
+
 ### 11:26 UTC — the family album on its way out, a Telegram bot, a login for grain, and the editor made for a finger
 
 **What done:** Built `moments.x9b.dev` for the family album (its own public server behind a password, the page in Svelte with the template «По дням»), marked the edited frames of `family` as picked on the photographer's word and started carrying them into the RAF; the same render now goes into the album, so nothing is rendered twice. Built `grain-bot` (Go, `yokeloop/grain`, private; service on dirac), which tells the photographer about posts and long jobs. Reworked the editor on the phone: the crop as a mode of its own, the decision as a see-through bar over the photo, larger controls, moves that follow the finger. Wrote a login through Telegram so that grain can stand on the open internet; it is tested but NOT switched on.
