@@ -175,3 +175,15 @@ test("the commands talk to the agent's address and give the photographer the pag
   writeFileSync(file, "ZERNO_SITE_URL=https://one.example\nZERNO_SITE_TOKEN=t\n");
   assert.equal(pageUrl(siteConfig({ ZERNO_SITE_CONFIG: file })), "https://one.example");
 });
+
+test("the logins that wait, for the bot: the newest first, three at most, none that is answered", () => {
+  const dir = mkdtempSync(join(tmpdir(), "zerno-wait-"));
+  writeFileSync(join(dir, "auth.json"), JSON.stringify({ owner: 7, bot: 5, epoch: 1 }));
+  const a = new Auth(join(dir, "auth.json"), "secret", () => 1_800_000_000_000);
+  const all = [1, 2, 3, 4].map((n) => a.start("Chrome Linux", `1.1.1.${n}`)!);
+  assert.deepEqual(a.waiting().map((x) => x.code), [all[3].code, all[2].code, all[1].code]);
+  a.answer(all[3].code, all[3].number);
+  a.answer(all[2].code, 0);
+  assert.deepEqual(a.waiting().map((x) => x.code), [all[1].code, all[0].code]);
+  assert.ok(!("id" in a.waiting()[0]) && !("number" in a.waiting()[0]), "neither the page's key nor the right number leaves the site");
+});

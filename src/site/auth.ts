@@ -126,6 +126,11 @@ export class Auth {
     const a = this.byCode(code);
     return a ? { device: a.device, ip: a.ip, numbers: a.numbers } : null;
   }
+  /** The logins that wait for an answer, the newest first: the bot asks about them when the owner writes to it. */
+  waiting(): { code: string; device: string; ip: string; numbers: number[] }[] {
+    this.sweep();
+    return [...this.attempts.values()].filter((a) => a.state === "waiting").reverse().slice(0, 3).map((a) => ({ code: a.code, device: a.device, ip: a.ip, numbers: a.numbers }));
+  }
   /** One answer to an attempt: the right number lets the page in, anything else ends it. */
   answer(code: string, number: unknown): boolean {
     const a = this.byCode(code);

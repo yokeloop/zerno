@@ -61,7 +61,7 @@
     <GrainNumber value={login.number} waiting />
     <div class="act">
       <a class="go" href="https://t.me/{BOT}?start=login_{login.code}" target="_blank" rel="noreferrer">Open the bot</a>
-      <p>Press Start there.</p>
+      <p>Press Start at the bottom of the chat, or just write anything to the bot.</p>
       <p class="left">The number is good for <span>{Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}</span></p>
     </div>
   {:else}

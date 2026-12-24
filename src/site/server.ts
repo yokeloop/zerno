@@ -190,6 +190,7 @@ export function createSite(opts: SiteOptions): { server: Server; store: Store } 
         return x ? send(res, 200, x) : send(res, 404, { error: "no such login" });
       }
       if (m === "POST" && q) return send(res, 200, { ok: auth.answer(q[1], (await json(req, 1 << 10))?.number) });
+      if (m === "GET" && path === "/api/bot/logins") return send(res, 200, auth.waiting());
       if (m === "POST" && path === "/api/bot/logout") return auth.endAll(), send(res, 200, { ok: true });
       return send(res, 404, { error: "not found" });
     }
