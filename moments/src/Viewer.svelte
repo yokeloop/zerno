@@ -4,7 +4,10 @@
   // neighbours carry a picture. On a wide screen the scene lies under it as a film strip.
   import { onMount } from "svelte";
   import { day, src, type Shot } from "./lib.ts";
-  let { shots, at = $bindable(), close }: { shots: Shot[]; at: number | null; close: () => void } = $props();
+  let { shots, at = $bindable(), close, english = false }: { shots: Shot[]; at: number | null; close: () => void; english?: boolean } = $props();
+  // the family albums speak Russian and give the files away, the open series speak English and only show
+  const say = $derived(english ? { photo: "Photo", of: "of", close: "Close", prev: "Previous", next: "Next" } : { photo: "Фотография", of: "из", close: "Закрыть", prev: "Предыдущая", next: "Следующая" });
+  const dated = (d: string) => (english ? new Date(`${d}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }) : day(d));
 
   let dialog: HTMLDialogElement, strip: HTMLElement, film = $state<HTMLElement>(), bare = $state(false);
   const p = $derived(shots[at ?? 0]), scene = $derived(shots.slice(p.from, p.to + 1));
@@ -75,22 +78,22 @@
 
 <svelte:window onkeydown={key} />
 
-<dialog bind:this={dialog} class={{ bare, held }} style:--stay={Math.max(0, 1 + up / 160)} aria-label="Фотография" oncancel={(e) => { e.preventDefault(); close(); }}>
-  <div class="top"><span>{p.n + 1} из {shots.length}</span><!-- svelte-ignore a11y_autofocus --><button class="icon" aria-label="Закрыть" autofocus onclick={close}><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19" /></svg></button></div>
+<dialog bind:this={dialog} class={{ bare, held }} style:--stay={Math.max(0, 1 + up / 160)} aria-label={say.photo} oncancel={(e) => { e.preventDefault(); close(); }}>
+  <div class="top"><span>{p.n + 1} {say.of} {shots.length}</span><!-- svelte-ignore a11y_autofocus --><button class="icon" aria-label={say.close} autofocus onclick={close}><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19" /></svg></button></div>
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class={{ strip: true, zoomed }} bind:this={strip} style:transform={up ? `translateY(${up}px)` : undefined} onpointerdown={down} onpointermove={move} onpointerup={lift} onpointercancel={drop} onscroll={scrolled} onclick={() => (bare = !bare)}>
     {#each shots as s (s.n)}
-      <div>{#if Math.abs(s.n - (at ?? 0)) <= 2}<img class={{ now: s.n === at }} src={src("m", s)} width={s.w} height={s.h} decoding="async" alt={day(s.date)} style:background-image={`url("${src("s", s)}")`} />{/if}</div>
+      <div>{#if Math.abs(s.n - (at ?? 0)) <= 2}<img class={{ now: s.n === at }} src={src("m", s)} width={s.w} height={s.h} decoding="async" alt={dated(s.date)} style:background-image={`url("${src("s", s)}")`} />{/if}</div>
     {/each}
   </div>
-  <button class="icon prev" aria-label="Предыдущая" disabled={at === 0} onclick={() => go(p.n - 1)}><svg viewBox="0 0 24 24"><path d="M15 4l-8 8 8 8" /></svg></button>
-  <button class="icon next" aria-label="Следующая" disabled={at === shots.length - 1} onclick={() => go(p.n + 1)}><svg viewBox="0 0 24 24"><path d="M9 4l8 8-8 8" /></svg></button>
+  <button class="icon prev" aria-label={say.prev} disabled={at === 0} onclick={() => go(p.n - 1)}><svg viewBox="0 0 24 24"><path d="M15 4l-8 8 8 8" /></svg></button>
+  <button class="icon next" aria-label={say.next} disabled={at === shots.length - 1} onclick={() => go(p.n + 1)}><svg viewBox="0 0 24 24"><path d="M9 4l8 8-8 8" /></svg></button>
   <div class="low">
-    <p>{day(p.date)}, <span>{p.time}</span></p>
+    <p>{dated(p.date)}{#if p.time}, <span>{p.time}</span>{/if}</p>
     <div class="film" bind:this={film}>
-      {#each scene as s (s.n)}<button data-f={s.n} aria-label="Фотография {s.n + 1}" aria-current={s.n === at ? "true" : undefined} style:--q={s.w / s.h} onclick={() => go(s.n)}><img src={src("s", s)} alt="" loading="lazy" /></button>{/each}
+      {#each scene as s (s.n)}<button data-f={s.n} aria-label="{say.photo} {s.n + 1}" aria-current={s.n === at ? "true" : undefined} style:--q={s.w / s.h} onclick={() => go(s.n)}><img src={src("s", s)} alt="" loading="lazy" /></button>{/each}
     </div>
-    <a href={src("full", p)} download={p.file}>Скачать</a>
+    {#if !english}<a href={src("full", p)} download={p.file}>Скачать</a>{/if}
   </div>
 </dialog>
 

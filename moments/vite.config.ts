@@ -12,5 +12,5 @@ export default defineConfig({
   base: "/-/",
   plugins: [svelte()],
   // nothing inline: the server's content security policy takes only files of its own
-  build: { outDir: "dist", emptyOutDir: true, target: "es2022", assetsInlineLimit: 0, modulePreload: { polyfill: false }, rollupOptions: { input: { album: page("album.html"), login: page("login.html"), home: page("home.html") } } },
+  build: { outDir: "dist", emptyOutDir: true, target: "es2022", assetsInlineLimit: 0, modulePreload: { polyfill: false }, rollupOptions: { input: { album: page("album.html"), login: page("login.html"), home: page("home.html"), open: page("open.html") } } },
 });
