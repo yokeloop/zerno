@@ -477,6 +477,17 @@ test("store: a finished selection says so until new frames come; its posts are c
   assert.throws(() => s.finish("nothing", true, "2026-12-23T01:00:00Z"), /no selection/);
 });
 
+test("store: a selection in the camera's format says so, and a push without it goes back to 4:5", () => {
+  const s = new Store(":memory:");
+  const sel = { slug: "family", title: "Family", note: "", frames: [frame(1)] };
+  s.putSelection({ ...sel, format: "original" }, "2026-12-24T00:00:00Z");
+  assert.equal(s.selection("family")!.summary.format, "original");
+  s.putSelection(sel, "2026-12-24T01:00:00Z");
+  assert.equal(s.selections()[0].format, null);
+  assert.equal(checkRequest({ slug: "a", title: "A", format: "original", frames: [{ id: 1 }] }).format, "original");
+  assert.throws(() => checkRequest({ slug: "a", title: "A", format: "square", frames: [{ id: 1 }] }), /format/);
+});
+
 test("edit: scale 3 is OmaRAW's own Saturation and full zones; older edits keep theirs", () => {
   const b = { temp: 5000, tint: 0, contrast: 1.5, chroma: 0.1, vibrance: 0 };
   const now = toOmaraw(checkEdit({ ...NO_EDIT, saturation: -100, shadows: 100, scale: 3 }), b);

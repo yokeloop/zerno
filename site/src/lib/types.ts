@@ -35,6 +35,8 @@ export interface Summary {
   title: string;
   note: string;
   created: string;
+  /** "original": frames keep the camera's format, no 4:5 crop to start with */
+  format: "original" | null;
   frames: number;
   picked: number;
   rejected: number;

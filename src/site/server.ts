@@ -74,6 +74,7 @@ export function checkSelection(x: any): SelectionIn {
   if (typeof x.slug !== "string" || !SLUG.test(x.slug)) throw bad("slug");
   if (typeof x.title !== "string" || !x.title) throw bad("title");
   if (!Array.isArray(x.frames)) throw bad("frames");
+  if (x.format != null && x.format !== "original") throw bad("format");
   for (const f of x.frames) {
     if (!Number.isInteger(f?.id)) throw bad("frame id");
     for (const k of ["captured", "file", "place", "note", "v"]) if (typeof f[k] !== "string") throw bad(`frame ${f.id} ${k}`);
@@ -83,7 +84,7 @@ export function checkSelection(x: any): SelectionIn {
     if (f.start != null && !["temp", "tint", "contrast", "chroma", "vibrance"].every((k) => typeof f.start[k] === "number")) throw bad(`frame ${f.id} start`);
     if (f.shot != null && typeof f.shot !== "string") throw bad(`frame ${f.id} shot`);
   }
-  return { slug: x.slug, title: x.title, note: typeof x.note === "string" ? x.note : "", frames: x.frames };
+  return { slug: x.slug, title: x.title, note: typeof x.note === "string" ? x.note : "", ...(x.format ? { format: x.format } : {}), frames: x.frames };
 }
 
 export function checkSeries(x: any): SeriesIn {

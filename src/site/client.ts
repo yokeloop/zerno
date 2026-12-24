@@ -25,6 +25,8 @@ export interface Request {
   slug: string;
   title: string;
   note?: string;
+  /** "original" keeps the camera's format: no 4:5 crop to start with */
+  format?: "original";
   frames: { id: number; note?: string; group?: number | null }[];
 }
 
@@ -52,6 +54,7 @@ export function checkRequest(x: any): Request {
   if (typeof x.slug !== "string" || !SLUG.test(x.slug)) throw new Error(`request: slug "${x.slug}": only a-z, 0-9 and hyphens`);
   if (typeof x.title !== "string" || !x.title.trim()) throw new Error("request: title is required");
   if (!Array.isArray(x.frames) || x.frames.length === 0) throw new Error("request: frames is a non-empty list");
+  if (x.format !== undefined && x.format !== "original") throw new Error(`request: format is "original" or left out`);
   const seen = new Set<number>();
   for (const f of x.frames) {
     if (!Number.isInteger(f?.id)) throw new Error("request: every frame needs an integer id");
@@ -161,7 +164,7 @@ export function buildSelection(req: Request, cat: Map<number, CatalogFrame>, cop
       ...(k.shot !== undefined ? { shot: k.shot } : {}),
     };
   });
-  return { slug: req.slug, title: req.title, note: req.note ?? "", frames };
+  return { slug: req.slug, title: req.title, note: req.note ?? "", ...(req.format ? { format: req.format } : {}), frames };
 }
 
 type Fetch = typeof fetch;

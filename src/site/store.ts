@@ -34,6 +34,8 @@ export interface SelectionIn {
   slug: string;
   title: string;
   note: string;
+  /** "original": frames keep the camera's format (a family album); without it the crop starts at 4:5 */
+  format?: "original" | null;
   frames: FrameIn[];
 }
 
@@ -79,6 +81,8 @@ export interface SelectionSummary {
   title: string;
   note: string;
   created: string;
+  /** "original": the crop does not start at 4:5 */
+  format: "original" | null;
   frames: number;
   picked: number;
   rejected: number;
@@ -213,6 +217,7 @@ export class Store {
     if (!cols.includes("start")) this.db.exec("ALTER TABLE frames ADD COLUMN start TEXT");
     if (!(this.db.prepare("PRAGMA table_info(posts)").all() as { name: string }[]).some((c) => c.name === "time")) this.db.exec("ALTER TABLE posts ADD COLUMN time TEXT NOT NULL DEFAULT '16:20'");
     if (!(this.db.prepare("PRAGMA table_info(selections)").all() as { name: string }[]).some((c) => c.name === "done")) this.db.exec("ALTER TABLE selections ADD COLUMN done TEXT");
+    if (!(this.db.prepare("PRAGMA table_info(selections)").all() as { name: string }[]).some((c) => c.name === "format")) this.db.exec("ALTER TABLE selections ADD COLUMN format TEXT");
     if (!cols.includes("shot")) this.db.exec("ALTER TABLE frames ADD COLUMN shot TEXT");
   }
 
@@ -239,7 +244,7 @@ export class Store {
       // frames the photographer has not seen open a finished selection again
       const had = new Set((this.db.prepare("SELECT id FROM frames WHERE sel = ?").all(sel.slug) as { id: number }[]).map((f) => f.id));
       const done = sel.frames.every((f) => had.has(f.id)) ? (old?.done ?? null) : null;
-      this.db.prepare("INSERT OR REPLACE INTO selections (slug, title, note, created, done) VALUES (?, ?, ?, ?, ?)").run(sel.slug, sel.title, sel.note, old?.created ?? now, done);
+      this.db.prepare("INSERT OR REPLACE INTO selections (slug, title, note, created, done, format) VALUES (?, ?, ?, ?, ?, ?)").run(sel.slug, sel.title, sel.note, old?.created ?? now, done, sel.format ?? null);
       this.db.prepare("DELETE FROM frames WHERE sel = ?").run(sel.slug);
       const ins = this.db.prepare("INSERT INTO frames (sel, id, pos, captured, file, place, note, grp, w, h, v, start, shot) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
       const seed = this.db.prepare("INSERT OR IGNORE INTO decisions (id, flag, stars, at, source) VALUES (?, 0, ?, ?, 'catalog')");
@@ -264,7 +269,7 @@ export class Store {
   selections(): SelectionSummary[] {
     const list = this.db
       .prepare(
-        `SELECT s.slug, s.title, s.note, s.created, s.done, COUNT(f.id) AS frames,
+        `SELECT s.slug, s.title, s.note, s.created, s.done, s.format, COUNT(f.id) AS frames,
            COALESCE(SUM(g.flag = 1), 0) AS picked, COALESCE(SUM(g.flag = -1), 0) AS rejected,
            COALESCE(SUM(COALESCE(g.source, '') = 'site' OR (COALESCE(d.source, '') = 'site' AND d.stars > 0)), 0) AS decided
          FROM selections s LEFT JOIN frames f ON f.sel = s.slug LEFT JOIN decisions d ON d.id = f.id LEFT JOIN flags g ON g.sel = f.sel AND g.id = f.id

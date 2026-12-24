@@ -35,9 +35,10 @@
   import SliderRow from "./ui/SliderRow.svelte";
   import Swatches from "./ui/Swatches.svelte";
 
-  let { sel, frame, list, all, move, close }: { sel: string; frame: Frame; list: Frame[]; /** every frame of the selection, for its styles */ all: Frame[]; move: (f: Frame) => void; close: () => void } = $props();
+  let { sel, original = false, frame, list, all, move, close }: { sel: string; /** the selection keeps the camera's format */ original?: boolean; frame: Frame; list: Frame[]; /** every frame of the selection, for its styles */ all: Frame[]; move: (f: Frame) => void; close: () => void } = $props();
 
-  // the crop is 4:5 upright unless the photographer chose another (2026-12-21)
+  // the crop is 4:5 upright unless the photographer chose another (2026-12-21) or the
+  // selection keeps the camera's format, as a family album does (2026-12-24)
   const FOUR_FIVE = 4 / 5;
 
   /** The largest rectangle of a pixel ratio inside the turned frame, centred. */
@@ -49,11 +50,12 @@
     const l = (1 - w) / 2, t = (1 - h) / 2;
     return w >= 0.9995 && h >= 0.9995 ? null : { l: +l.toFixed(4), t: +t.toFixed(4), r: +(l + w).toFixed(4), b: +(t + h).toFixed(4) };
   }
-  const first = (): Edit => ({ ...normalize($state.snapshot(frame.edit) as Edit | null), ...(frame.edit === null ? { crop: centred(FOUR_FIVE, 0) } : {}) });
+  const start0 = (): Edit["crop"] => (original ? null : centred(FOUR_FIVE, 0));
+  const first = (): Edit => ({ ...normalize($state.snapshot(frame.edit) as Edit | null), ...(frame.edit === null ? { crop: start0() } : {}) });
 
   let draft = $state<Edit>(untrack(first));
   let committed: Edit = untrack(() => normalize($state.snapshot(frame.edit) as Edit | null));
-  let ratio = $state<number | null>(untrack(() => (frame.edit === null ? FOUR_FIVE : null)));
+  let ratio = $state<number | null>(untrack(() => (frame.edit === null && !original ? FOUR_FIVE : null)));
   let touched = $state(false);
 
   type Tool = "light" | "curve" | "color" | "mixer" | "effects" | "calib" | "crop" | "filters" | "presets" | "history";
@@ -137,7 +139,7 @@
     if (c.stars !== undefined) frame.stars = c.stars;
     decide(sel, frame.id, c);
     // what was picked is what was on the screen: a frame without an edit takes its 4:5 crop along
-    if (c.flag === 1 && frame.edit === null) commit("Crop 4:5");
+    if (c.flag === 1 && frame.edit === null && !original) commit("Crop 4:5");
     // a reject goes on to the next frame, a pick stays: the stars come after it
     if (c.flag === -1) step(1);
   }
@@ -274,8 +276,8 @@
   const showOf = (c: Control) => (v: number) => show(c.key, v, frame.start?.temp);
 
   function resetAll() {
-    draft = { ...NO_EDIT, crop: centred(FOUR_FIVE, 0) };
-    ratio = FOUR_FIVE;
+    draft = { ...NO_EDIT, crop: start0() };
+    ratio = original ? null : FOUR_FIVE;
     commit("Reset");
   }
   function resetSection(s: string) {
@@ -404,9 +406,10 @@
     open[s] = !open[s];
     localStorage.setItem(PANELS, JSON.stringify(open));
   }
-  const RATIOS = [["Free", null], ["4:5", 4 / 5], ["1:1", 1], ["5:4", 5 / 4], ["3:2", 3 / 2], ["2:3", 2 / 3], ["16:9", 16 / 9]] as const;
+  const RATIOS = [["Original", null], ["Free", null], ["4:5", 4 / 5], ["1:1", 1], ["5:4", 5 / 4], ["3:2", 3 / 2], ["2:3", 2 / 3], ["16:9", 16 / 9]] as const;
   function pickRatio(name: string, q: number | null) {
     ratio = q;
+    if (name === "Original") draft.crop = null;
     if (q) draft.crop = centred(q, draft.turn);
     commit(`Crop ${name}`);
   }
@@ -462,7 +465,7 @@
   <div class="crop-tools">
     <div class="ratios">
       {#each RATIOS as [name, q] (name)}
-        <button class={["ratio", ratio === q && "on"]} onclick={() => pickRatio(name, q)}>{name}</button>
+        <button class={["ratio", (q === null ? ratio === null && (name === "Original") === (draft.crop === null) : ratio === q) && "on"]} onclick={() => pickRatio(name, q)}>{name}</button>
       {/each}
     </div>
     <div class="turns">

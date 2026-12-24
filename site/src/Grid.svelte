@@ -1,7 +1,8 @@
 <script lang="ts">
   // A selection: frames 4:5 by place, filters on top. Picked frames have a green edge,
-  // rejected ones are dimmed, an amber dot is an edit (a ring while the agent renders it).
+  // rejected ones are dimmed; a selection in the camera's format stands in even rows. An amber dot is an edit (a ring while the agent renders it).
   import Pic from "./lib/Pic.svelte";
+  import { aspect } from "./lib/look";
   import type { Frame, Summary } from "./lib/types";
   import { stageNote, stageOf } from "./lib/stage";
   import Button from "./ui/Button.svelte";
@@ -19,6 +20,7 @@
     edited: sel.frames.filter((f) => f.edit !== null).length,
   });
   const FILTERS: [keyof typeof counts, string][] = [["all", "All"], ["open", "Unmarked"], ["pick", "Picked"], ["rej", "Rejected"], ["stars", "★ 1+"], ["edited", "Edited"]];
+  const original = $derived(sel.summary.format === "original");
   const stage = $derived(stageOf(sel.summary));
   // one run of frames in the agent's order; by place only when asked, a place then in one piece
   let grouped = $state(localStorage.getItem("grain-by-place") === "1");
@@ -35,10 +37,10 @@
   {#snippet actions()}
     {#if stage === "posts" || stage === "published"}<span class="state">{stageNote(sel.summary)}</span>
     {:else if stage === "ready"}<Button small onclick={() => finish(false)} title="Open the selection again">✓ Finished</Button>
-    {:else}<Button small kind={counts.open === 0 ? "primary" : "secondary"} disabled={!counts.pick} onclick={() => finish(true)} title="Finished: the picked frames may become posts">Finish</Button>{/if}
+    {:else}<Button small kind={counts.open === 0 ? "primary" : "secondary"} disabled={!counts.pick} onclick={() => finish(true)} title={original ? "Finished: the picked frames go into the album" : "Finished: the picked frames may become posts"}>Finish</Button>{/if}
   {/snippet}
 </TopBar>
-{#if stage === "ready"}<div class="ready"><b>{counts.pick} picked frames are ready for posts.</b> Tell the agent to make them.{#if counts.open} {counts.open} are still unmarked and stay out.{/if}</div>{/if}
+{#if stage === "ready"}<div class="ready"><b>{counts.pick} picked frames are ready for {original ? "the album" : "posts"}.</b> Tell the agent to make {original ? "it" : "them"}.{#if counts.open} {counts.open} are still unmarked and stay out.{/if}</div>{/if}
 <div class="chips">
   {#each FILTERS as [k, t] (k)}
     <Chip on={filter === k} onclick={() => (filter = k)}>{t} {counts[k]}</Chip>
@@ -50,9 +52,9 @@
 <main>
   {#each places as g (g.place)}
     {#if g.place}<div class="caps place">{g.place} · {g.frames.length}</div>{/if}
-    <div class="grid">
+    <div class={["grid", original && "rows"]}>
       {#each g.frames as f (f.id)}
-        <button class={["cell", f.flag === 1 && "pick", f.flag === -1 && "rej"]} onclick={() => open(f)}>
+        <button class={["cell", f.flag === 1 && "pick", f.flag === -1 && "rej"]} style:--q={original ? aspect(f, f.edit).toFixed(4) : undefined} onclick={() => open(f)}>
           <Pic frame={f} size="s" fit />
           <span class="cap">{f.place || "Place not set"}<br />{day(f)}</span>
           <span class="marks">
@@ -87,6 +89,10 @@
     .grid { grid-template-columns: repeat(auto-fill, minmax(clamp(150px, 9vw, 250px), 1fr)); gap: 6px; }
     .chips { padding: 12px 24px 4px; } .note { padding: 4px 24px 0; } main { padding: 10px 24px 24px; }
   }
+  .rows { --row: 120px; display: flex; flex-wrap: wrap; }
+  .rows::after { content: ""; flex: 1000 1 0; }
+  .rows .cell { flex: var(--q) 1 calc(var(--q) * var(--row)); max-width: calc(var(--q) * var(--row) * 1.6); aspect-ratio: var(--q); }
+  @media (min-width: 900px) { .rows { --row: clamp(170px, 11vw, 280px); } }
   .cell { position: relative; aspect-ratio: 4 / 5; background: var(--panel); overflow: hidden; border-radius: 4px; border: 0; padding: 0; display: block; }
   .cell.rej :global(img) { opacity: .3; }
   .cell.pick { box-shadow: inset 0 0 0 2px var(--pick); }
