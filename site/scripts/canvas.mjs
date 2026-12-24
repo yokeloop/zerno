@@ -82,8 +82,8 @@ function snapshot() {
     let inner = "";
     const text = (str, rc) => `<span style="position: absolute; left: ${px(rc.left - ix)}; top: ${px(rc.top - iy)}; width: ${px(Math.min(rc.width + 1, 4000))}; ${rc.lines > 1 ? "" : "white-space: nowrap; "}display: block">${esc(str)}</span>`;
     if (tag === "input" && el.type === "range") {
-      const t = (Number(el.value) - Number(el.min)) / (Number(el.max) - Number(el.min)), mid = r.height / 2;
-      inner = `<span style="position: absolute; left: 0px; top: ${px(mid - 1.5)}; width: ${px(r.width)}; height: 3px; border-radius: 2px; background: ${cs.getPropertyValue("--trk") || "#3a3a3a"}"></span><span style="position: absolute; left: ${px(t * (r.width - 12))}; top: ${px(mid - 6)}; width: 12px; height: 12px; border-radius: 50%; background: #d9d9d9; box-shadow: 0 0 0 2px #1b1b1b"></span>`;
+      const t = (Number(el.value) - Number(el.min)) / (Number(el.max) - Number(el.min)), mid = r.height / 2, th = el.closest(".line") ? 24 : 12;
+      inner = `<span style="position: absolute; left: 0px; top: ${px(mid - 1.5)}; width: ${px(r.width)}; height: 3px; border-radius: 2px; background: ${cs.getPropertyValue("--trk") || "#3a3a3a"}"></span><span style="position: absolute; left: ${px(t * (r.width - th))}; top: ${px(mid - th / 2)}; width: ${th}px; height: ${th}px; border-radius: 50%; background: #d9d9d9; box-shadow: 0 0 0 ${th / 8 + .5}px #000"></span>`;
     } else if (tag === "input" || tag === "textarea" || tag === "select") {
       const v = tag === "select" ? el.selectedOptions[0]?.text ?? "" : el.value || el.placeholder;
       const lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.25;
@@ -154,7 +154,7 @@ async function capture(base, out) {
   const only = process.env.ONLY?.split(",");
   await Promise.all(
     Object.entries(SCREENS).filter(([n]) => !only || only.includes(n)).map(async ([name, [title, path, w, h, before]]) => {
-      const ctx = await browser.newContext({ viewport: { width: w, height: h }, reducedMotion: "reduce" });
+      const ctx = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: w < 900, isMobile: w < 900, reducedMotion: "reduce" });
       const p = await ctx.newPage();
       await p.goto(base + path.replace(/\{(\w+)\}/g, (_, k) => vars[k]), { waitUntil: "networkidle" });
       await p.waitForTimeout(1200);
