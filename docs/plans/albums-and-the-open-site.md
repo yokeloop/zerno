@@ -23,7 +23,7 @@ Idea of the photographer, 2026-12-24. NOT started: waits for the address, the wo
 - The family album stays behind its password and is not shown on the home page.
 - The open server has no access to the review site. It gets the renders of 1600 px that are there already; no downloads in open albums.
 - An album holds the picks of its selection and the frames of its posts taken from elsewhere (On the Wire has two of Daylight).
-- Titles and captions in English. A link in an Instagram caption cannot be pressed: the address stands in the profile.
+- Everything on the open site is in English (photographer, 2026-12-24: «всё должно быть на английском»): the words about the photographer, titles, captions, dates and the names of places too, which are Russian keywords in the catalog. An album takes the English title of its series (Silent Voice of Asia, not «Язык города»). A link in an Instagram caption cannot be pressed: the address stands in the profile.
 
 ## Order
 
