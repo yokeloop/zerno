@@ -4,6 +4,17 @@ Newest first. Written by `/journal` (`.claude/skills/journal/SKILL.md`); times a
 
 ## 2026-12-24
 
+### 16:01 UTC — grain opens in Telegram on the phone, a layout of its own there, and the first new selections are sorted
+
+**What done:** Open grain in the bot works on the phone (the photographer: «Да, открылся»). Its screenshots showed two headers and two Backs, so inside Telegram the page now fits Telegram's header: one Back, no header of ours on the tabs, titles at the left, the editor's icons under Telegram's. Comparing versions is a step of its own, Back closes it first. Tried on an imitation of the phone, not yet seen by the photographer in Telegram itself.
+**Frames:** `on-the-wire`: 8 picked, 3 rejected, Finished. `low-flight`: 12 of 12 picked, not Finished. `in-a-hurry`: nothing marked, 4 frames edited. `vertical-bangkok`: 21 new frames unmarked. 27 edits wait for `site apply`: 11 `on-the-wire`, 12 `low-flight` (two of them listed under `family`), 4 `in-a-hurry`. The preview check after the last apply: mean error 10.78 over 887 edits, the limit is 11.58.
+**Posts:** draft Window Shopping 02 «Open late», 6 Thai frames and 4 Lao. Eleven drafts now, none approved, on 1–3 and 17–24 January; 28 posts queued up to 2027-01-16. Without a post: 25–31 January.
+**Code:** `site/src/lib/telegram.ts`, `site/src/ui/TopBar.svelte`, `site/src/Editor.svelte`, `docs/pipeline.md`.
+**Photographer's decisions:** Thailand and Laos may stand together in Window Shopping 02: «Да, можно»; the page in Telegram is to match the sizes of Telegram's controls.
+**Still open:** the bot's app window is empty in Telegram on the laptop; to try: `GDK_BACKEND=x11 QT_QPA_PLATFORM=xcb WEBKIT_DISABLE_COMPOSITING_MODE=1 Telegram`. `on-the-wire` has 8 picks and a post needs 10. Writing to the agent through the bot (section 3 of the handoff) waits for a yes.
+**Next:** when the photographer says the new selections are sorted: `pnpm zerno site apply`, then drafts: Low Flight (10 of 12), On the Wire (two more frames needed, ask or propose), In a Hurry and Vertical Bangkok from their picks, for 25–31 January. When the layout in Telegram is confirmed, update the grain canvas (Albums, Queue, login, the screens in Telegram).
+**Commit:** `bbc35df`; the ones before it: `893e4da`, `2c87d0a`, `f9ca018`, `982a4c7`, in `yokeloop/grain` `edebbd6`
+
 ### 15:25 UTC — grain is open behind the Telegram login, the family album is a publication, ten drafts and new selections for January
 
 **What done:** The family album went out (342 photos, `moments.x9b.dev/family`), its page got a card under the link, icons, a swipe up to close, a grid without captions. Then the login of `photo.x9b.dev` was switched on by section 2 of `docs/handoff/2026-12-24-grain-login.md`: the site is on the open internet, the commands and the bot use `grain-agent.x9b.dev` (tailnet only). The photographer got in with Chrome. A selection published as a page of its own is a second kind of publication in Albums and in the queue. The queue shows two or three months on a wide screen. All edits waiting on the site (56 and 3 more) are in the RAF.
