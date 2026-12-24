@@ -2,6 +2,17 @@
 
 Idea of the photographer, 2026-12-24. Started on the photographer's «делай»; NOTHING is open yet. The pages stand in `moments/open.html` and `moments/src/open/` (home, a series, the viewer without downloads), drawn from the real series, and on the canvas https://claude.ai/artifact/JgYgsStF2PiCdBp9Nxaz7F; the server does not serve them. The address: `helios-m42.x9b.dev` (photographer: a subdomain named as the Instagram account; a host name takes no underscore).
 
+## What it is for (photographer, 2026-12-25)
+
+To be seen: the photos are taken, worked on, collected and planned here, go to Instagram in pieces and stand on the page whole. The page is about Ivan Hilkov, a developer with this hobby, a photo blog; not about the lens. The authorship is plain: Instagram, Telegram, GitHub. Fujifilm is only the latest camera.
+
+- **From a post to its place.** A link in a caption cannot be pressed, so the profile links the home page: «Latest on Instagram» shows the covers of the posts, the newest first, and each leads to its chapter, `/<series>#<post>`. A series of several posts is read post by post, in the photographer's order, with the caption and the way back to the post; what never went to Instagram follows.
+- **The story in the text** comes from the photographer's own 643 posts (4 Dec 2023 – Dec 2026): day 1 with a Sony NEX-7 and a Helios-44; 313 numbered days up to 29 Oct 2024; Sony A6300, A7C, A7S, Fujifilm X-E1, X100, X-T2, a Nikon FG-20 with film, now the X100VI.
+- **Private shoots**: an album of its own behind a password, with the archive to download, as the family one; never on the home page.
+- **Later**: Threads, stickers.
+- **Others' sites** (read 2026-12-25: Paul Stamatiou, Craig Mod, Om Malik, Manuel Moreale and others): one line on who it is at the top; photos apart from the writing; none of those read links a series to the next one or a post of a social network to its page. To avoid: a pop-up asking to subscribe, a feed without series, many calls at once.
+- Spectrum (16 posts, 160 frames, made before the review site) is a series here too; its frames come from the post folders.
+
 ## The way of a photo
 
 1. **Selection** (Library): sorted, edited, rejected. A workbench.

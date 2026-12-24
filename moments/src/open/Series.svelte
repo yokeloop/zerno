@@ -1,22 +1,29 @@
 <script lang="ts">
-  import { flushSync } from "svelte";
+  import { flushSync, tick } from "svelte";
+  import Links from "./Links.svelte";
   import Rows from "../ui/Rows.svelte";
   import Viewer from "../Viewer.svelte";
   import Strip from "./Strip.svelte";
-  import { WIDE, when, type Home, type Open } from "./lib.ts";
+  import { WIDE, when, type Chapter, type Home, type Open } from "./lib.ts";
   import type { Shot } from "../lib.ts";
   let { slug, home }: { slug: string; home: Home } = $props();
   // svelte-ignore state_referenced_locally
   let open = $state.raw<Open>(), failed = $state(false), at = $state<number | null>(null);
-  fetch(`/${slug}/album.json`).then(async (r) => { if (!r.ok) throw new Error(String(r.status)); open = await r.json(); document.title = `${open!.title} – ${home.name}`; }).catch(() => (failed = true));
+  fetch(`/${slug}/album.json`).then(async (r) => { if (!r.ok) throw new Error(String(r.status)); open = await r.json(); tick().then(() => document.getElementById(location.hash.slice(1))?.scrollIntoView({ behavior: "instant" })); document.title = `${open!.title} – ${home.name}`; }).catch(() => (failed = true));
 
   const shots = $derived<Shot[]>((open?.photos ?? []).map((p, n, all) => ({ ...p, n, date: p.taken.slice(0, 10), time: "", from: 0, to: all.length - 1 })));
   // a wide frame stands alone over the whole width, what is between two of them is a grid
   const parts = $derived.by(() => {
-    const out: { wide: boolean; shots: Shot[] }[] = [];
+    const out: { wide: boolean; shots: Shot[]; chapter?: Chapter; more?: boolean }[] = [];
+    // a series of several posts is read post by post, what never went to Instagram comes after them
+    const heads = new Map<number, Chapter | null>();
+    let at = 0;
+    for (const c of open?.chapters ?? []) (heads.set(at, c), (at += c.count));
+    if (at && at < shots.length) heads.set(at, null);
     for (const s of shots) {
-      const wide = s.w / s.h >= WIDE, last = out.at(-1);
-      if (last && !wide && !last.wide) last.shots.push(s);
+      const wide = s.w / s.h >= WIDE, last = out.at(-1), head = heads.get(s.n);
+      if (head !== undefined) out.push({ wide, shots: [s], ...(head ? { chapter: head } : { more: true }) });
+      else if (last && !wide && !last.wide) last.shots.push(s);
       else out.push({ wide, shots: [s] });
     }
     return out;
@@ -44,12 +51,16 @@
     <h1>{open.title}</h1>
     <div><p>{open.lead}</p><p class="dim">{open.place}<br />{when(open.from, open.to)}</p></div>
   </header>
-  <main>{#each parts as g (g.shots[0].n)}<div class={{ wide: g.wide }}><Rows shots={g.shots} open={show} alone={g.wide} english /></div>{/each}</main>
+  <main>{#each parts as g (g.shots[0].n)}
+    {#if g.chapter}<div class="post" id={String(g.chapter.n)}><h2>{g.chapter.name}</h2><p>{g.chapter.text}</p>{#if g.chapter.url}<a href={g.chapter.url} target="_blank" rel="noopener">See the post on Instagram</a>{/if}</div>
+    {:else if g.more}<div class="post"><h2>More from the series</h2></div>{/if}
+    <div class={{ wide: g.wide }}><Rows shots={g.shots} open={show} alone={g.wide} english /></div>{/each}</main>
   {#if next}
     <footer>
       <a class="next" href="/{next.slug}"><span>Next series</span><h2>{next.title}</h2></a>
       <Strip slug={next.slug} photos={next.strip} title={next.title} />
-      <p><a href="/">All series</a><a href={home.instagram} rel="me noopener" target="_blank">Instagram</a></p>
+      <p><a href="/">All series</a></p>
+      <div class="links"><Links links={home.links} /></div>
     </footer>
   {/if}
   {#if at !== null}<Viewer {shots} bind:at {close} english />{/if}
@@ -62,6 +73,12 @@
   header div { display: grid; gap: 10px; padding-top: 18px; max-width: 34em; }
   .dim { color: var(--dim); font-size: 16px; }
   main { display: grid; gap: 4px; padding: 0 4px; }
+  .post { display: grid; gap: 8px; padding: 44px 12px 12px; scroll-margin-top: 0; }
+  .post h2 { font-size: clamp(26px, 2.6vw, 36px); }
+  .post p { color: var(--dim); white-space: pre-line; }
+  .post a { display: inline-flex; align-items: center; min-height: 44px; width: fit-content; text-underline-offset: 4px; text-decoration-color: #5c5c5c; }
+  main > .post:first-child { padding-top: 12px; }
+  .links { padding: 12px var(--side) 0; }
   .wide { margin: 0 -4px; }
   .wide :global(.row) { max-width: none; }
   footer { display: grid; min-width: 0; padding: 72px 0 calc(env(safe-area-inset-bottom) + 24px); }
@@ -76,6 +93,9 @@
     header div { grid-template-columns: minmax(0, 1fr) auto; gap: 48px; max-width: none; align-items: end; }
     header div p:first-child { max-width: 34em; }
     main { gap: 6px; padding: 0 var(--side); }
+    .post { grid-template-columns: minmax(0, 1fr) auto; column-gap: 48px; align-items: end; padding: 88px 0 16px; }
+    .post p { grid-row: 2; }
+    .post a { grid-area: 1 / 2 / span 2; }
     .wide { margin: 24px calc(var(--side) * -1); }
     .wide:first-child { margin-top: 0; }
     .wide + .wide { margin-top: -18px; }

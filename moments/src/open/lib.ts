@@ -3,9 +3,13 @@ import type { Photo } from "../../../src/moments/server.ts";
 /** A series on the home page: its words and the photos of its strip. */
 export interface Row { slug: string; title: string; place: string; from: string; to: string; count: number; strip: Photo[] }
 /** /open.json: the photographer and the open series, the newest first. */
-export interface Home { name: string; about: string; instagram: string; wide?: { slug: string; photo: Photo }; series: Row[] }
+export interface Home { name: string; about: string[]; links: { name: string; url: string; as: string }[]; latest: Latest[]; wide?: { slug: string; photo: Photo }; series: Row[] }
+/** A post of Instagram on the home page: its cover leads to its chapter of the series. */
+export interface Latest { slug: string; n: number; title: string; name: string; date: string; cover: Photo }
+/** A chapter of a series: one post with the frames in the photographer's order. */
+export interface Chapter { n: number; name: string; text: string; url?: string; count: number }
 /** /<slug>/album.json of an open series. */
-export interface Open { title: string; lead: string; place: string; from: string; to: string; photos: Photo[] }
+export interface Open { title: string; lead: string; place: string; from: string; to: string; photos: Photo[]; chapters: Chapter[] }
 
 export const pic = (slug: string, size: "s" | "m", p: Photo) => `/${slug}/${size}/${p.file}${p.v ? `?${p.v}` : ""}`;
 const say = (d: string, o: Intl.DateTimeFormatOptions) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-GB", { ...o, timeZone: "UTC" });
