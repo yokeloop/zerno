@@ -54,7 +54,7 @@ import { openCatalog } from "./series/catalog.ts";
 import { runSeries } from "./series/command.ts";
 import { applyEdits, LOOKS_DIR, lookPaths, readStarts, startsPath, writeStarts } from "./site/apply.ts";
 import { makeBases } from "./site/base.ts";
-import { cacheDir as siteCacheDir, checkRequest, findTools, listSelections as siteList, mirrorPath, pageUrl, pendingEdits, publishRender, allSeries, pull as sitePull, push as sitePush, pushPublished, putSeries, addPosts, replaceFrame, putTexts, readCatalog, readMirror, removeSelection as siteRemove, settlePost, siteConfig, sitePicks } from "./site/client.ts";
+import { bangkokDay, putPage, removePage, cacheDir as siteCacheDir, checkRequest, findTools, listSelections as siteList, mirrorPath, pageUrl, pendingEdits, publishRender, allSeries, pull as sitePull, push as sitePush, pushPublished, putSeries, addPosts, replaceFrame, putTexts, readCatalog, readMirror, removeSelection as siteRemove, settlePost, siteConfig, sitePicks } from "./site/client.ts";
 import { nn, problems } from "./site/compose.ts";
 import { publishedHere, runQueue } from "./site/queue.ts";
 import { buildAlbum, lockAlbum, momentsDir, pickedFor, readyPath, readPasswords, setPassword, storyPath, type Story } from "./moments/build.ts";
@@ -712,7 +712,7 @@ async function cmdSite(sub: string | undefined, arg: string | undefined, rest: s
     case "list": {
       const sels = await siteList(cfg);
       if (!sels.length) console.log("no selections on the site");
-      for (const s of sels) console.log(`${s.slug.padEnd(28)} ${String(s.frames).padStart(4)} frames  ${String(s.picked).padStart(3)} picked  ${String(s.rejected).padStart(3)} rejected  ${(s.posts ? `posts ${s.posts.published} out, ${s.posts.queued} queued, ${s.posts.approved} approved, ${s.posts.draft} draft` : s.done ? "FINISHED: ready for posts" : `${s.frames - s.picked - s.rejected} unmarked`).padEnd(44)}  ${s.title}`);
+      for (const s of sels) console.log(`${s.slug.padEnd(28)} ${String(s.frames).padStart(4)} frames  ${String(s.picked).padStart(3)} picked  ${String(s.rejected).padStart(3)} rejected  ${(s.page ? `page of ${s.page.date}` : s.posts ? `posts ${s.posts.published} out, ${s.posts.queued} queued, ${s.posts.approved} approved, ${s.posts.draft} draft` : s.done ? "FINISHED: ready for posts" : `${s.frames - s.picked - s.rejected} unmarked`).padEnd(44)}  ${s.title}`);
       return true;
     }
     case "rm": {
@@ -920,6 +920,7 @@ async function cmdMoments(sub: string | undefined, slug: string | undefined, arg
       rsync("--delete", ...["full", "m", "s"].map((f) => join(dir, f)), `${host}:${home}/data/${slug}/`);
       console.log(`album ${slug}: ${frames.length} photos, full ${((album.zips.full ?? 0) / 1e9).toFixed(2)} GB, for a phone ${((album.zips.screen ?? 0) / 1e6).toFixed(0)} MB`);
       console.log(`  ${URL_}/${slug}`);
+      await putPage(cfg, slug!, { title: album.title, url: `${URL_}/${slug}`, locked: true, date: bangkokDay(), photos: frames.length });
       notify({ title: `The album is ready: ${album.title}`, text: `${frames.length} photos behind the password, with the archives.`, button: "Open the album", url: `${URL_}/${slug}` });
       return true;
     }
@@ -937,6 +938,7 @@ async function cmdMoments(sub: string | undefined, slug: string | undefined, arg
     }
     case "rm": {
       ssh(`rm -rf ${home}/data/${slug}`);
+      await removePage(siteConfig(), slug!).catch((e) => console.error(`the review site still calls it published: ${(e as Error).message}`));
       console.log(`album ${slug} is off ${URL_}; its files stay in ${momentsDir(slug!)}`);
       return true;
     }

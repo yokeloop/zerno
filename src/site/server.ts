@@ -297,7 +297,7 @@ export function createSite(opts: SiteOptions): { server: Server; store: Store } 
     }
 
     // series and their posts; every write answers with the series as it is now
-    if (m === "GET" && path === "/api/series") return send(res, 200, { series: store.allSeries(clock()), published: store.published() });
+    if (m === "GET" && path === "/api/series") return send(res, 200, { series: store.allSeries(clock()), published: store.published(), pages: store.pages() });
     const se = path.match(/^\/api\/series\/([a-z0-9-]+)\/(?:(swap|move)|(\d+)(?:\/(approve|unapprove|off|on))?)$/);
     if (se && (m === "PUT" || m === "POST")) {
       const [, slug, act, num, step] = se;
@@ -348,6 +348,19 @@ export function createSite(opts: SiteOptions): { server: Server; store: Store } 
         const ok = Array.isArray(b) && b.every((p: any) => /^\d{3}$/.test(p?.number) && typeof p.title === "string" && isDate(p.date) && (p.permalink === null || typeof p.permalink === "string"));
         if (!ok) return send(res, 400, { error: "published: [{number, title, date, permalink}]" });
         store.putPublished(b as Published[]);
+        return send(res, 200, { ok: true });
+      }
+      const pg = path.match(/^\/api\/agent\/pages\/([a-z0-9][a-z0-9-]*)$/);
+      if (pg && m === "DELETE") return send(res, store.deletePage(pg[1]) ? 200 : 404, { ok: true });
+      if (pg && m === "PUT") {
+        const b = await json(req);
+        if (typeof b?.title !== "string" || !/^https:\/\/[a-z0-9.-]+\/[a-z0-9-]+$/.test(b.url) || typeof b.locked !== "boolean" || !isDate(b.date) || !Number.isInteger(b.photos))
+          return send(res, 400, { error: "page: {title, url, locked, date, photos}" });
+        try {
+          store.putPage({ slug: pg[1], title: b.title, url: b.url, locked: b.locked, date: b.date, photos: b.photos });
+        } catch (e) {
+          return send(res, (e as any).code ?? 400, { error: (e as Error).message });
+        }
         return send(res, 200, { ok: true });
       }
       if (m === "GET" && path === "/api/agent/images")

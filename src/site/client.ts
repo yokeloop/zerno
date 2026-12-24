@@ -299,6 +299,12 @@ export const putTexts = (cfg: SiteConfig, slug: string, n: number, texts: { name
 export const settlePost = async (cfg: SiteConfig, slug: string, n: number, to: object, f: Fetch = fetch): Promise<void> =>
   void (await call(cfg, "POST", `/api/agent/series/${slug}/${n}/settle`, JSON.stringify(to), "application/json", f));
 
+/** The day it is in Bangkok, the photographer's clock. */
+export const bangkokDay = (at = Date.now()): string => new Date(at + 7 * 3_600_000).toISOString().slice(0, 10);
+/** Tells the site that a selection is out as a page of its own. */
+export const putPage = (cfg: SiteConfig, slug: string, p: { title: string; url: string; locked: boolean; date: string; photos: number }, f: Fetch = fetch): Promise<unknown> => call(cfg, "PUT", `/api/agent/pages/${slug}`, JSON.stringify(p), "application/json", f);
+export const removePage = (cfg: SiteConfig, slug: string, f: Fetch = fetch): Promise<unknown> => call(cfg, "DELETE", `/api/agent/pages/${slug}`, undefined, undefined, f);
+
 export async function pushPublished(cfg: SiteConfig, list: Published[], covers: string[], f: Fetch = fetch): Promise<void> {
   const have: Record<string, number> = await call(cfg, "GET", "/api/agent/images", undefined, undefined, f);
   for (const file of covers) {

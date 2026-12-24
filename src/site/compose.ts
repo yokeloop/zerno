@@ -61,6 +61,21 @@ export interface Published {
   permalink: string | null;
 }
 
+/** A selection published as a page of its own (moments.x9b.dev) and not on Instagram (photographer, 2026-12-24). */
+export interface Page {
+  /** the selection it was made of */
+  slug: string;
+  title: string;
+  url: string;
+  /** behind a password, or open to anybody with the link */
+  locked: boolean;
+  /** the day it came out, in Bangkok */
+  date: string;
+  photos: number;
+}
+/** A page as the site shows it: with five frames for its card. */
+export interface PageOut extends Page { covers: PostFrame[] }
+
 export const nn = (n: number): string => String(n).padStart(2, "0");
 
 /** "Silent Voice of Asia · 03 · The market" */

@@ -194,6 +194,17 @@ test("server: the photographer writes without a token, the agent's routes need i
     assert.equal((await send("PUT", "/api/agent/published", [{ number: "032", title: "S", date: "2026-12-12", permalink: null }], true)).status, 200);
     const all = (await (await fetch(`${url}/api/series`)).json()) as any;
     assert.deepEqual([all.series.length, all.published[0].number], [1, "032"]);
+    // a selection out as a page of its own keeps its first day and stands with the published ones
+    const slug = ((await (await fetch(`${url}/api/selections`)).json()) as any).at(0)?.slug;
+    const page = { title: "P", url: "https://moments.test/family", locked: true, date: "2026-12-24", photos: 3 };
+    assert.equal((await send("PUT", "/api/agent/pages/nope", page, true)).status, 409);
+    assert.equal((await send("PUT", `/api/agent/pages/${slug}`, { ...page, url: "javascript:alert(1)" }, true)).status, 400);
+    assert.equal((await send("PUT", `/api/agent/pages/${slug}`, page, true)).status, 200);
+    assert.equal((await send("PUT", `/api/agent/pages/${slug}`, { ...page, title: "P2", date: "2027-01-05" }, true)).status, 200);
+    const out = ((await (await fetch(`${url}/api/series`)).json()) as any).pages;
+    assert.deepEqual([out.length, out[0].title, out[0].date, out[0].locked, Array.isArray(out[0].covers)], [1, "P2", "2026-12-24", true, true]);
+    assert.deepEqual(((await (await fetch(`${url}/api/selections`)).json()) as any)[0].page, { url: page.url, locked: true, date: "2026-12-24" });
+    assert.equal((await send("DELETE", `/api/agent/pages/${slug}`, {}, true)).status, 200);
   } finally {
     await new Promise<void>((r) => server.close(() => r()));
   }

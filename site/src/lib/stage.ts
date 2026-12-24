@@ -14,12 +14,14 @@ export const left = (s: Summary): number => s.frames - s.picked - s.rejected;
 export const started = (s: Summary): boolean => s.picked + s.rejected > 0;
 
 export function stageOf(s: Summary): Stage {
+  if (s.page) return "published";
   if (s.posts) return s.posts.queued || s.posts.approved || s.posts.draft ? "posts" : "published";
   return s.done ? "ready" : "sort";
 }
 
 /** The word next to a selection: how much is left, or how its posts are doing. */
 export function stageNote(s: Summary): string {
+  if (s.page) return `page · ${new Date(s.page.date).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })}`;
   const p = s.posts;
   if (p) {
     const all = p.published + p.queued + p.approved + p.draft;

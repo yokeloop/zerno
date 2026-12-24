@@ -43,6 +43,7 @@ export interface Summary {
   decided: number;
   done: string | null;
   posts: { published: number; queued: number; approved: number; draft: number } | null;
+  page: { url: string; locked: boolean; date: string } | null;
   covers?: Pick<Frame, "id" | "v" | "w" | "h" | "edit" | "edit_state" | "rv">[];
 }
 

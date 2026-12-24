@@ -35,7 +35,7 @@
 
 <TopBar title={sel.summary.title} sub={`${counts.all} frames · ${counts.pick} picked · ${counts.rej} rejected`} back={home}>
   {#snippet actions()}
-    {#if stage === "posts" || stage === "published"}<span class="state">{stageNote(sel.summary)}</span>
+    {#if stage === "posts" || stage === "published"}{#if sel.summary.page}<a class="state" href={sel.summary.page.url} target="_blank" rel="noreferrer">Open the page</a>{:else}<span class="state">{stageNote(sel.summary)}</span>{/if}
     {:else if stage === "ready"}<Button small onclick={() => finish(false)} title="Open the selection again">✓ Finished</Button>
     {:else}<Button small kind={counts.open === 0 ? "primary" : "secondary"} disabled={!counts.pick} onclick={() => finish(true)} title={original ? "Finished: the picked frames go into the album" : "Finished: the picked frames may become posts"}>Finish</Button>{/if}
   {/snippet}
@@ -73,7 +73,7 @@
 </main>
 
 <style>
-  .state { font-size: 13px; color: var(--pick); padding-right: 8px; white-space: nowrap; }
+  .state { font-size: 13px; color: var(--pick); text-decoration: none; padding-right: 8px; white-space: nowrap; }
   .ready { margin: 10px 12px 0; padding: 10px 14px; border: 1px solid var(--acc); border-radius: 10px; font-size: 13px; color: var(--dim); } .ready b { color: var(--fg); font-weight: 500; }
   @media (min-width: 900px) { .ready { margin: 14px 24px 0; } }
   .chips { display: flex; gap: 6px; padding: 10px 12px 4px; overflow-x: auto; scrollbar-width: none; }

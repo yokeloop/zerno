@@ -2,7 +2,7 @@
 // and waits in `dirty` (kept in localStorage) until the site has it; writes go out one after
 // another, and an approval goes only after everything before it was saved.
 import { ask } from "./api.svelte";
-import { nn, type PostFrame, type PostState, type Published, type Series, type SeriesPost } from "../../../src/site/compose";
+import { nn, type PageOut, type PostFrame, type PostState, type Published, type Series, type SeriesPost } from "../../../src/site/compose";
 
 export type { PostFrame, Published, Series, SeriesPost };
 export type Change = { name?: string; caption?: string; place?: string; tags?: string[]; frames?: number[]; date?: string | null; time?: string };
@@ -16,8 +16,8 @@ const stored = (): Record<string, Change> => {
   }
 };
 
-export const pub = $state<{ series: Series[] | null; published: Published[]; error: string; offline: boolean; dirty: Record<string, Change>; held: { slug: string; n: number; id: number } | null }>({
-  series: null, published: [], error: "", offline: false, dirty: stored(), held: null,
+export const pub = $state<{ series: Series[] | null; published: Published[]; pages: PageOut[]; error: string; offline: boolean; dirty: Record<string, Change>; held: { slug: string; n: number; id: number } | null }>({
+  series: null, published: [], pages: [], error: "", offline: false, dirty: stored(), held: null,
 });
 
 const keep = () => localStorage.setItem(KEY, JSON.stringify(pub.dirty));
@@ -43,6 +43,7 @@ export async function loadSeries(): Promise<void> {
     if (mine !== asked) return;
     pub.series = got.series;
     pub.published = got.published;
+    pub.pages = got.pages ?? [];
     pub.offline = false;
     if (Object.keys(pub.dirty).length) void save();
   } catch {
@@ -155,6 +156,8 @@ export interface DayItem {
   slug: string;
   n: number;
   here: boolean;
+  /** a page of its own opens at its address */
+  url?: string;
 }
 
 const plus10 = (t: string): string => {
@@ -174,6 +177,7 @@ export function dayItems(slug = "", n = 0): DayItem[] {
   list.sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`) || (a.p.dir ?? "999").localeCompare(b.p.dir ?? "999"));
   for (let i = 1; i < list.length; i++) if (list[i].date === list[i - 1].date && list[i].out <= list[i - 1].out) list[i].out = plus10(list[i - 1].out);
   const past = pub.published.map((x): DayItem => ({ key: x.number, date: x.date, time: "", out: "", label: x.title, state: "published", planned: false, src: `/img/p${x.number}-s.jpg`, slug: "", n: 0, here: false }));
+  for (const g of pub.pages) past.push({ key: `page/${g.slug}`, date: g.date, time: "", out: "", label: g.title, state: "published", planned: false, src: g.covers[0] ? srcOf(g.covers[0], "s") : "", slug: "", n: 0, here: false, url: g.url });
   return [...past, ...list.map(({ p, ...x }) => x)];
 }
 

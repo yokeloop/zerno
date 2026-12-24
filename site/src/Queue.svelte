@@ -16,6 +16,13 @@
   const next = $derived(plan.find((x) => x.p.state === "queued"));
   const note = (p: (typeof plan)[number]["p"]) =>
     p.off ? "The agent takes it off on its next run" : overdue(p) ? "Its time has passed: ask the agent whether it went out" : p.state === "queued" ? "In the bucket, the timer publishes it" : p.state === "approved" ? "Approved, tell the agent to queue it" : "Draft, only planned";
+  // what is out: the posts on Instagram and the pages of their own, the newest first
+  const past = $derived(
+    [
+      ...pub.published.map((x) => ({ key: x.number, date: x.date, title: x.title, href: x.permalink, src: `/img/p${x.number}-s.jpg`, note: x.permalink ? "Open on Instagram" : "" })),
+      ...pub.pages.map((g) => ({ key: `page/${g.slug}`, date: g.date, title: g.title, href: g.url as string | null, src: g.covers[0] ? srcOf(g.covers[0], "s") : "", note: `${g.photos} photos · ${g.locked ? "page with a password" : "open page"}` })),
+    ].sort((a, b) => b.date.localeCompare(a.date) || b.key.localeCompare(a.key)),
+  );
   const parts = (d: string) => dayName(d).split(/[ ,]+/);
 </script>
 
@@ -40,15 +47,15 @@
     {#if pub.series}<p class="none">Nothing planned. Posts you approve in Albums come here with their day.</p>{/if}
   {/each}
   </div><div class="side">
-  {#if pub.series}<Calendar date={day} {items} today={bangkokNow()[0]} pick={(d) => (day = d)} open={(i) => i.slug && go(`/albums/${i.slug}/${i.n}`)} />{/if}
-  {#if pub.published.length}<div>
+  {#if pub.series}<Calendar date={day} {items} today={bangkokNow()[0]} pick={(d) => (day = d)} open={(i) => (i.url ? window.open(i.url, "_blank", "noreferrer") : i.slug && go(`/albums/${i.slug}/${i.n}`))} />{/if}
+  {#if past.length}<div>
     <h2>Published</h2>
-    {#each pub.published as x (x.number)}
+    {#each past as x (x.key)}
       {const [wd, d, m] = $derived(parts(x.date))}
-      <a class="row" href={x.permalink} target="_blank" rel="noreferrer">
+      <a class="row" href={x.href} target="_blank" rel="noreferrer">
         <span class="date"><small>{wd}</small><b>{d}</b><small>{m}</small></span>
-        <img src="/img/p{x.number}-s.jpg" alt="" loading="lazy" />
-        <span class="t"><b>{x.title}</b><i>{x.permalink ? "Open on Instagram" : ""}</i></span>
+        <img src={x.src} alt="" loading="lazy" />
+        <span class="t"><b>{x.title}</b><i>{x.note}</i></span>
         <PostState state="published" />
       </a>
     {/each}

@@ -4,7 +4,7 @@
 // belong to the frame itself and show everywhere.
 
 import { DatabaseSync } from "node:sqlite";
-import { cleanTag, firstDay, isDate, isTime, planDates, POST_FRAMES, problems, type PostFrame, type PostState, type Published, type Series, type SeriesPost } from "./compose.ts";
+import { cleanTag, firstDay, isDate, isTime, planDates, POST_FRAMES, problems, type Page, type PageOut, type PostFrame, type PostState, type Published, type Series, type SeriesPost } from "./compose.ts";
 import { checkEdit, describe, normalize, NO_EDIT, styleKey, type Base, type Edit } from "./edit.ts";
 
 export { checkEdit, NO_EDIT, type Edit };
@@ -91,6 +91,8 @@ export interface SelectionSummary {
   done: string | null;
   /** the posts made of its frames, by where they stand; null when there are none */
   posts: { published: number; queued: number; approved: number; draft: number } | null;
+  /** when it is published as a page of its own */
+  page: { url: string; locked: boolean; date: string } | null;
   /** up to three frames for the library's card */
   covers?: Cover[];
 }
@@ -208,6 +210,7 @@ export class Store {
         series TEXT NOT NULL REFERENCES series(slug) ON DELETE CASCADE, n INTEGER NOT NULL, rev INTEGER NOT NULL, name TEXT NOT NULL, caption TEXT NOT NULL,
         place TEXT NOT NULL, tags TEXT NOT NULL, frames TEXT NOT NULL, state TEXT NOT NULL, date TEXT, off INTEGER NOT NULL DEFAULT 0,
         dir TEXT, permalink TEXT, PRIMARY KEY (series, n));
+      CREATE TABLE IF NOT EXISTS pages (slug TEXT PRIMARY KEY, title TEXT NOT NULL, url TEXT NOT NULL, locked INTEGER NOT NULL, date TEXT NOT NULL, photos INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS published (number TEXT PRIMARY KEY, title TEXT NOT NULL, date TEXT NOT NULL, permalink TEXT);
     `);
     // before 2026-12-22 a flag was the frame's, in decisions: every selection that shows it takes it over once
@@ -285,7 +288,12 @@ export class Store {
     // a post belongs to the selection most of its frames were picked in
     const inSel = new Map<number, Set<string>>();
     for (const f of this.db.prepare("SELECT f.sel, f.id FROM frames f JOIN flags g ON g.sel = f.sel AND g.id = f.id WHERE g.flag = 1").all() as { sel: string; id: number }[]) inSel.set(f.id, (inSel.get(f.id) ?? new Set()).add(f.sel));
-    for (const x of list) x.posts = null;
+    const pages = new Map(this.pageRows().map((p) => [p.slug, p]));
+    for (const x of list) {
+      const p = pages.get(x.slug);
+      x.posts = null;
+      x.page = p ? { url: p.url, locked: p.locked, date: p.date } : null;
+    }
     const opening = new Map<string, number[]>();
     for (const p of this.db.prepare("SELECT frames, state FROM posts ORDER BY series, n").all() as { frames: string; state: PostState }[]) {
       const ids = JSON.parse(p.frames) as number[], votes = new Map<string, number>();
@@ -670,6 +678,25 @@ export class Store {
       const ins = this.db.prepare("INSERT OR REPLACE INTO published (number, title, date, permalink) VALUES (?, ?, ?, ?)");
       for (const p of list) ins.run(p.number, p.title, p.date, p.permalink);
     });
+  }
+
+  private pageRows(): Page[] {
+    return (this.db.prepare("SELECT slug, title, url, locked, date, photos FROM pages ORDER BY date DESC, slug").all() as any[]).map((p) => ({ ...p, locked: !!p.locked }));
+  }
+  /** A page keeps the day it first came out: a later push only changes the photos and the title. */
+  putPage(p: Page): void {
+    if (!this.db.prepare("SELECT 1 FROM selections WHERE slug = ?").get(p.slug)) throw new Refused(`no selection ${p.slug}`);
+    this.db.prepare(`INSERT INTO pages (slug, title, url, locked, date, photos) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT (slug) DO UPDATE SET title = excluded.title, url = excluded.url, locked = excluded.locked, photos = excluded.photos`).run(p.slug, p.title, p.url, p.locked ? 1 : 0, p.date, p.photos);
+  }
+  deletePage(slug: string): boolean {
+    return Number(this.db.prepare("DELETE FROM pages WHERE slug = ?").run(slug).changes) > 0;
+  }
+  /** Newest first, each with five of its picked frames: the most starred ones. */
+  pages(): PageOut[] {
+    const q = this.db.prepare(`SELECT f.id, f.file, f.captured, f.place, f.v, r.rv, e.state AS edit_state FROM frames f JOIN flags g ON g.sel = f.sel AND g.id = f.id AND g.flag = 1
+      LEFT JOIN decisions d ON d.id = f.id LEFT JOIN edits e ON e.id = f.id LEFT JOIN renders r ON r.id = f.id WHERE f.sel = ? ORDER BY COALESCE(d.stars, 0) DESC, f.pos LIMIT 5`);
+    return this.pageRows().map((p) => ({ ...p, covers: q.all(p.slug) as unknown as PostFrame[] }));
   }
 
   /** Newest first. */

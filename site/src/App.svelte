@@ -191,7 +191,7 @@
       <div class="fail">
         <Mark size={56} />
         <b>The site does not answer</b>
-        <p>{error}. grain lives on the tailnet: is Tailscale on on this device?</p>
+        <p>{error}. Is this device on the internet? What you changed is kept here and goes out later.</p>
         <button onclick={() => ((error = ""), loadList())}>Try again</button>
       </div>
     {:else if screen === "selection"}
