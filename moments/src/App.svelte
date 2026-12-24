@@ -40,14 +40,29 @@
     t.finished.finally(() => (from.style.viewTransitionName = ""));
     return t.updateCallbackDone;
   }
+  /** The grid under the photo goes along with it, so it closes into its own place there. */
+  function follow(n: number) {
+    const t = thumb(n)?.getBoundingClientRect();
+    // the bar of the days covers the first pixels
+    if (t && (t.top < 64 || t.bottom > innerHeight)) thumb(n)!.scrollIntoView({ block: "center", behavior: "instant" });
+  }
+  $effect(() => {
+    if (at === null) return;
+    // once the swiping rests, and before the photo is closed: the small pictures there have time to load
+    const n = at, wait = setTimeout(() => follow(n), 250);
+    return () => clearTimeout(wait);
+  });
   function open(n: number) {
     morph(n, () => (at = n));
+    // «Back» would put the grid where it stood when the photo was opened
+    history.scrollRestoration = "manual";
     history.pushState({ photo: true }, "");
   }
   function closed() {
     if (at === null) return;
     const n = at;
-    thumb(n)?.scrollIntoView({ block: "nearest", behavior: "instant" });
+    history.scrollRestoration = "auto";
+    follow(n);
     morph(n, () => (at = null)).then(() => thumb(n)?.focus({ preventScroll: true }));
   }
   // Back on a phone closes the photo, not the album
