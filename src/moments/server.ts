@@ -33,6 +33,8 @@ export interface Album {
   /** places in the order of the journey, in each its days, in each day its scenes */
   chapters: { name: string; photo?: Photo; days: { date: string; scenes: { title: string; photos: Photo[] }[] }[] }[];
   zips: { full?: number; screen?: number };
+  /** what a messenger shows under the link, without the password: card.jpg with the title and the lead; changes with the picture */
+  card?: string;
 }
 export interface Auth {
   salt: string;
@@ -45,6 +47,26 @@ const FILE = /^[A-Za-z0-9-]+\.jpg$/;
 const DAYS = 60;
 const TRIES = 10;
 const WINDOW = 15 * 60_000;
+
+const ORIGIN = "https://moments.x9b.dev";
+/** who may read the door to draw the card under a link; the search engines may not */
+const CARDS = ["facebookexternalhit", "Facebot", "meta-externalfetcher", "TelegramBot", "WhatsApp", "Twitterbot"];
+const AUTHOR = "https://www.instagram.com/helios_m42/";
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** The head of an album's door for messengers. Only an album whose story asks for a card has one. */
+function cardOf(slug: string, a: Album | null): string {
+  if (!a?.card) return "";
+  const about = [a.lead, "Фотограф: instagram.com/helios_m42"].filter(Boolean).join(" ");
+  const og = { type: "article", site_name: "moments", locale: "ru_RU", title: a.title, description: about, url: `${ORIGIN}/${slug}`, image: `${ORIGIN}/${slug}/card.jpg?${a.card}`, "image:type": "image/jpeg", "image:width": "1200", "image:height": "630", "image:alt": a.title };
+  return [
+    ...Object.entries(og).map(([k, v]) => `<meta property="og:${k}" content="${esc(v)}">`),
+    `<meta property="article:author" content="${AUTHOR}">`,
+    `<meta name="author" content="@helios_m42">`,
+    `<meta name="description" content="${esc(about)}">`,
+    `<meta name="twitter:card" content="summary_large_image">`,
+  ].join("\n");
+}
 
 const derive = (password: string, salt: string): Promise<Buffer> => new Promise((ok, no) => scrypt(password.normalize("NFKC").trim(), salt, 32, (e, k) => (e ? no(e) : ok(k))));
 
@@ -92,7 +114,7 @@ export function createMoments(opts: { data: string; secret: string; page?: strin
     res.writeHead(code, { ...HEADERS, "content-type": type, "cache-control": "no-store", ...more });
     res.end(body);
   }
-  const html = (res: ServerResponse, code: number, f: string, note = "") => answer(res, code, "text/html; charset=utf-8", page(f).toString("utf8").replace("<!--note-->", note));
+  const html = (res: ServerResponse, code: number, f: string, note = "", card = "") => answer(res, code, "text/html; charset=utf-8", page(f).toString("utf8").replace("<!--note-->", note).replace("<!--card-->", () => card));
 
   function file(req: IncomingMessage, res: ServerResponse, path: string, type: string, as?: string): void {
     if (!existsSync(path)) return answer(res, 404, "text/plain", "not found");
@@ -147,14 +169,15 @@ export function createMoments(opts: { data: string; secret: string; page?: strin
     const path = new URL(req.url ?? "/", "http://moments").pathname;
     const get = req.method === "GET" || req.method === "HEAD";
     if (get && path === "/healthz") return answer(res, 200, "text/plain", "ok");
-    if (get && path === "/robots.txt") return answer(res, 200, "text/plain", "User-agent: *\nDisallow: /\n");
+    if (get && path === "/robots.txt") return answer(res, 200, "text/plain", `${CARDS.map((a) => `User-agent: ${a}\n`).join("")}Allow: /\n\nUser-agent: *\nDisallow: /\n`);
     if (get && path === "/") return html(res, 200, "home.html");
+    if (get && path === "/favicon.ico") return answer(res, 200, "image/png", page("favicon.png"), { "cache-control": "public, max-age=86400" });
     // the built page: file names of Vite carry a hash of the content
-    const own = path.match(/^\/-\/(mark\.svg|assets\/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*\.(?:js|css|woff2))$/);
+    const own = path.match(/^\/-\/(mark\.svg|favicon\.png|apple-touch-icon\.png|assets\/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*\.(?:js|css|woff2))$/);
     if (get && own) {
-      const type = { js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", svg: "image/svg+xml", woff2: "font/woff2" }[own[1].split(".").at(-1)!]!;
+      const type = { js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", svg: "image/svg+xml", png: "image/png", woff2: "font/woff2" }[own[1].split(".").at(-1)!]!;
       if (!existsSync(join(opts.page ?? join(HERE, "page"), own[1]))) return answer(res, 404, "text/plain", "not found");
-      return answer(res, 200, type, page(own[1]), { "cache-control": own[1] === "mark.svg" ? "no-cache" : "public, max-age=31536000, immutable" });
+      return answer(res, 200, type, page(own[1]), { "cache-control": !own[1].startsWith("assets/") ? "no-cache" : "public, max-age=31536000, immutable" });
     }
 
     const at = path.match(/^\/([a-z0-9-]+)(?:\/(.*))?$/);
@@ -162,7 +185,9 @@ export function createMoments(opts: { data: string; secret: string; page?: strin
     const [, slug, rest = ""] = at;
     if (req.method === "POST" && rest === "") return login(req, res, slug);
     if (!get) return answer(res, 405, "text/plain", "");
-    if (!allowed(req, slug, read<Auth>(slug, "auth.json"))) return rest === "" ? html(res, 200, "login.html") : answer(res, 401, "text/plain", "password required");
+    // the one picture and the words the photographer let out of the album
+    if (rest === "card.jpg" && read<Album>(slug, "album.json")?.card) return answer(res, 200, "image/jpeg", readFileSync(join(opts.data, slug, "card.jpg")), { "cache-control": "public, max-age=86400" });
+    if (!allowed(req, slug, read<Auth>(slug, "auth.json"))) return rest === "" ? html(res, 200, "login.html", "", cardOf(slug, read<Album>(slug, "album.json"))) : answer(res, 401, "text/plain", "password required");
     if (rest === "") return html(res, 200, "album.html");
     if (rest === "album.json") return answer(res, 200, "application/json; charset=utf-8", readFileSync(join(opts.data, slug, "album.json")));
     const img = rest.match(/^(s|m|full)\/([^/]+)$/);

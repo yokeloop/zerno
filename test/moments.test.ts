@@ -139,3 +139,23 @@ test("lockAlbum: a second upload is refused, a lock of a dead process is taken o
     else process.env.ZERNO_MOMENTS_CACHE = was;
   }
 });
+
+test("moments: a card lets out one picture, the title and the lead, and only of an album that has it", async () => {
+  const { data, server, base } = await up();
+  try {
+    assert.equal((await fetch(`${base}/family/card.jpg`)).status, 401);
+    assert.doesNotMatch(await (await fetch(`${base}/family`)).text(), /og:/);
+    const album = { title: 'Бали "и" <b>', lead: "Осень $& 2026.", card: "abc", chapters: [], zips: {} };
+    writeFileSync(join(data, "family", "album.json"), JSON.stringify(album));
+    writeFileSync(join(data, "family", "card.jpg"), "jpeg");
+    const door = await (await fetch(`${base}/family`)).text();
+    assert.match(door, /og:title" content="Бали &#34;и&#34; &#60;b&#62;"/);
+    assert.match(door, /og:description" content="Осень \$&#38; 2026\. Фотограф: instagram\.com\/helios_m42"/);
+    assert.match(door, /og:image" content="https:\/\/moments\.x9b\.dev\/family\/card\.jpg\?abc"/);
+    assert.equal((await fetch(`${base}/family/card.jpg`)).status, 200);
+    for (const p of ["album.json", "full/a-1.jpg", "full.zip"]) assert.equal((await fetch(`${base}/family/${p}`)).status, 401, p);
+    assert.match(await (await fetch(`${base}/robots.txt`)).text(), /TelegramBot\n[^]*Allow: \/\n\nUser-agent: \*\nDisallow: \//);
+  } finally {
+    server.close();
+  }
+});

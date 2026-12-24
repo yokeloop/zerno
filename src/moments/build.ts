@@ -4,9 +4,11 @@
 // server only reads them. RAF never leave einstein.
 
 import { execFile, execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import type { Omaraw } from "../omaraw.ts";
 import type { FrameOut } from "../site/store.ts";
@@ -42,6 +44,8 @@ export interface Story {
   cover?: number;
   chapters?: { from: number; name: string; photo?: number }[];
   scenes?: { from: number; title: string }[];
+  /** the picture messengers show under the link, seen WITHOUT the password together with the title and the lead: a photo and where its cut begins, 0 the top .. 1 the bottom */
+  card?: { photo: number; from?: number };
 }
 
 export const storyPath = (slug: string): string => join(process.env.ZERNO_STATE || join(process.env.XDG_STATE_HOME || join(homedir(), ".local/state"), "zerno"), "moments", `${slug}.json`);
@@ -176,8 +180,23 @@ export async function buildAlbum(slug: string, title: string, frames: FrameOut[]
     return { ...f, w, h, v: cat.get(f.id)!.rev };
   });
   const album = albumOf(title, sized, { full, screen }, story);
+  const shown = story.card && frames.find((f) => f.id === story.card!.photo);
+  if (story.card && !shown) throw new Error(`#${story.card.photo}, the card, is not in the album`);
+  if (shown) album.card = await makeCard(dir, join(dir, "m", nameOf(shown)), story.card!.from);
   writeFileSync(join(dir, "album.json"), JSON.stringify(album));
   return { dir, album };
+}
+
+/** card.jpg: 1200 by 630 out of one photo, the mark in the corner. Returns what changes with it. */
+export async function makeCard(dir: string, photo: string, from = 0.5): Promise<string> {
+  const mark = join(dirname(fileURLToPath(import.meta.url)), "../../moments/public/mark.svg"), out = join(dir, "card.jpg");
+  const [w, h] = execFileSync("magick", ["identify", "-ping", "-format", "%w %h", photo], { encoding: "utf8" }).split(" ").map(Number);
+  const cw = Math.min(w, Math.round((h * 1200) / 630)), ch = Math.min(h, Math.round((w * 630) / 1200));
+  await run("magick", [photo, "-crop", `${cw}x${ch}+${Math.round((w - cw) / 2)}+${Math.round((h - ch) * from)}`, "+repage", "-resize", "1200x630!",
+    "(", "-size", "1200x240", "gradient:transparent-#000000b0", ")", "-gravity", "south", "-composite",
+    "(", "-background", "none", mark, "-resize", "104x104", ")", "-gravity", "southwest", "-geometry", "+28+24", "-composite",
+    "-strip", "-sampling-factor", "4:2:0", "-interlace", "Plane", "-quality", "86", out]);
+  return createHash("sha256").update(readFileSync(out)).digest("hex").slice(0, 10);
 }
 
 // The passwords in clear stay on einstein, mode 600; fermi has only their hashes.

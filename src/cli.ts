@@ -915,6 +915,7 @@ async function cmdMoments(sub: string | undefined, slug: string | undefined, arg
       // the photos first, the list that names them after, what is no longer picked last
       const files = ["full", "m", "s", "full.zip", "screen.zip"].map((f) => join(dir, f));
       rsync(...files, `${host}:${home}/data/${slug}/`);
+      if (album.card) rsync(join(dir, "card.jpg"), `${host}:${home}/data/${slug}/`);
       rsync(join(dir, "album.json"), `${host}:${home}/data/${slug}/`);
       rsync("--delete", ...["full", "m", "s"].map((f) => join(dir, f)), `${host}:${home}/data/${slug}/`);
       console.log(`album ${slug}: ${frames.length} photos, full ${((album.zips.full ?? 0) / 1e9).toFixed(2)} GB, for a phone ${((album.zips.screen ?? 0) / 1e6).toFixed(0)} MB`);
