@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { Auth, botKey, COOKIE, deviceOf } from "../src/site/auth.ts";
+import { pageUrl, siteConfig } from "../src/site/client.ts";
 import { createSite } from "../src/site/server.ts";
 import { BOT, OWNER, owner } from "./login.ts";
 
@@ -162,4 +163,15 @@ test("auth: the bot is told what asks to come in", () => {
   assert.equal(deviceOf("Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0 Mobile Safari/537.36"), "Chrome on Android");
   assert.equal(deviceOf("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0 Safari/537.36"), "Chrome on Linux");
   assert.equal(deviceOf(""), "A browser on an unknown device");
+});
+
+test("the commands talk to the agent's address and give the photographer the page's", () => {
+  const dir = mkdtempSync(join(tmpdir(), "zerno-cfg-"));
+  const file = join(dir, "site.env");
+  writeFileSync(file, "ZERNO_SITE_URL=https://agent.example/\nZERNO_SITE_PAGE=https://page.example/\nZERNO_SITE_TOKEN=t\n");
+  const cfg = siteConfig({ ZERNO_SITE_CONFIG: file });
+  assert.equal(cfg.url, "https://agent.example");
+  assert.equal(pageUrl(cfg, "/albums/x"), "https://page.example/albums/x");
+  writeFileSync(file, "ZERNO_SITE_URL=https://one.example\nZERNO_SITE_TOKEN=t\n");
+  assert.equal(pageUrl(siteConfig({ ZERNO_SITE_CONFIG: file })), "https://one.example");
 });

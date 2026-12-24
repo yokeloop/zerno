@@ -54,7 +54,7 @@ import { openCatalog } from "./series/catalog.ts";
 import { runSeries } from "./series/command.ts";
 import { applyEdits, LOOKS_DIR, lookPaths, readStarts, startsPath, writeStarts } from "./site/apply.ts";
 import { makeBases } from "./site/base.ts";
-import { cacheDir as siteCacheDir, checkRequest, findTools, listSelections as siteList, mirrorPath, pendingEdits, publishRender, allSeries, pull as sitePull, push as sitePush, pushPublished, putSeries, addPosts, replaceFrame, putTexts, readCatalog, readMirror, removeSelection as siteRemove, settlePost, siteConfig, sitePicks } from "./site/client.ts";
+import { cacheDir as siteCacheDir, checkRequest, findTools, listSelections as siteList, mirrorPath, pageUrl, pendingEdits, publishRender, allSeries, pull as sitePull, push as sitePush, pushPublished, putSeries, addPosts, replaceFrame, putTexts, readCatalog, readMirror, removeSelection as siteRemove, settlePost, siteConfig, sitePicks } from "./site/client.ts";
 import { nn, problems } from "./site/compose.ts";
 import { publishedHere, runQueue } from "./site/queue.ts";
 import { buildAlbum, lockAlbum, momentsDir, pickedFor, readyPath, readPasswords, setPassword, storyPath, type Story } from "./moments/build.ts";
@@ -178,7 +178,7 @@ OmaRAW must be closed. Places, flags, ratings and labels are not set.
 Needs raw-sync, exiftool, sqlite3 and omaraw on PATH.`,
   site: `zerno site <push|pull|apply|series|add|replace|texts|queue|list|rm|deploy> [<file>|<slug>|<id>…]
 
-The review site (tailnet only, ZERNO_SITE_URL in ~/.config/zerno/site.env with ZERNO_SITE_TOKEN):
+The review site (ZERNO_SITE_URL, ZERNO_SITE_PAGE and ZERNO_SITE_TOKEN in ~/.config/zerno/site.env):
   push <file>  a selection: JSON {slug, title, note?, frames: [{id, note?, group?}]}; makes JPEG copies from the
                camera preview of each raw file (400 px and 1600 px, ~/.cache/zerno/site/), uploads the ones the
                site lacks, then the selection; the catalog's own flags and stars seed frames the site has not seen;
@@ -772,13 +772,13 @@ async function cmdSite(sub: string | undefined, arg: string | undefined, rest: s
         only.length ? only : undefined,
       ), (done, minutes) =>
         // a few frames are over before anyone has put the phone away
-        minutes < 3 && !left ? null : { title: `${done} ${done === 1 ? "edit is" : "edits are"} developed`, text: left ? `${left} could not be carried over and still wait.` : "Every frame went through.", button: "Open grain", url: cfg.url });
+        minutes < 3 && !left ? null : { title: `${done} ${done === 1 ? "edit is" : "edits are"} developed`, text: left ? `${left} could not be carried over and still wait.` : "Every frame went through.", button: "Open grain", url: pageUrl(cfg) });
       return true;
     }
     case "series": {
       if (arg) {
         const s = await putSeries(cfg, JSON.parse(readFileSync(arg, "utf8")));
-        console.log(`series ${s.slug}: ${s.posts.length} posts, ${s.posts.reduce((k, p) => k + p.frames.length, 0)} frames\n  ${cfg.url}/albums/${s.slug}`);
+        console.log(`series ${s.slug}: ${s.posts.length} posts, ${s.posts.reduce((k, p) => k + p.frames.length, 0)} frames\n  ${pageUrl(cfg, `/albums/${s.slug}`)}`);
         return true;
       }
       const { series } = await allSeries(cfg);
@@ -796,7 +796,7 @@ async function cmdSite(sub: string | undefined, arg: string | undefined, rest: s
       if (!arg) fail(`<file> is required\n\n${HELP.site}`, 2);
       const t = JSON.parse(readFileSync(arg!, "utf8"));
       const s = await addPosts(cfg, t.slug, t.posts);
-      console.log(`series ${s.slug}: ${t.posts.length} added, ${s.posts.length} posts now\n  ${cfg.url}/albums/${s.slug}`);
+      console.log(`series ${s.slug}: ${t.posts.length} added, ${s.posts.length} posts now\n  ${pageUrl(cfg, `/albums/${s.slug}`)}`);
       return true;
     }
     case "replace": {
@@ -858,7 +858,7 @@ async function cmdSite(sub: string | undefined, arg: string | undefined, rest: s
         try {
           const r = await fetch(`${cfg.url}/healthz`);
           if (r.ok) {
-            console.log(`site deployed: ${cfg.url}`);
+            console.log(`site deployed: ${pageUrl(cfg)}`);
             return true;
           }
         } catch {}

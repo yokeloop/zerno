@@ -8,7 +8,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { defineConfig } from "vite";
 
-const live = process.env.ZERNO_SITE_URL ?? "https://photo.x9b.dev";
+const live = process.env.ZERNO_SITE_URL ?? "https://grain-agent.x9b.dev";
 
 // the list of the films is asked for by its content: a page and a service worker that kept an
 // older list would show no new film and draw its presets without it (2026-12-22)

@@ -3,7 +3,8 @@
 // itself), uploads the ones the site lacks and then the selection; `pull` brings
 // the photographer's decisions back into a mirror file that `series` reads.
 //
-//   ~/.config/zerno/site.env   ZERNO_SITE_URL, ZERNO_SITE_TOKEN (mode 600)
+//   ~/.config/zerno/site.env   ZERNO_SITE_URL (the agent's address, tailnet only), ZERNO_SITE_TOKEN,
+//                              ZERNO_SITE_PAGE (the photographer's address, for links; mode 600)
 //   ~/.cache/zerno/site/       the copies, <id>-s.jpg and <id>-m.jpg
 //   ~/.local/state/zerno/site-decisions.json   the mirror
 
@@ -32,6 +33,8 @@ export interface Request {
 
 export interface SiteConfig {
   url: string;
+  /** where the photographer opens the site; `url` when left out */
+  page?: string;
   token: string;
 }
 
@@ -39,8 +42,12 @@ export function siteConfig(env: NodeJS.ProcessEnv = process.env): SiteConfig {
   const file = env.ZERNO_SITE_CONFIG || join(homedir(), ".config/zerno/site.env");
   const e = readEnvFile(file);
   requireKeys(e, ["ZERNO_SITE_URL", "ZERNO_SITE_TOKEN"], file);
-  return { url: e.ZERNO_SITE_URL.replace(/\/+$/, ""), token: e.ZERNO_SITE_TOKEN };
+  const trim = (u: string) => u.replace(/\/+$/, "");
+  return { url: trim(e.ZERNO_SITE_URL), page: trim(e.ZERNO_SITE_PAGE || e.ZERNO_SITE_URL), token: e.ZERNO_SITE_TOKEN };
 }
+
+/** The address of a page for the photographer, never the agent's own one. */
+export const pageUrl = (cfg: SiteConfig, path = ""): string => (cfg.page ?? cfg.url) + path;
 
 export const cacheDir = (env: NodeJS.ProcessEnv = process.env): string => env.ZERNO_SITE_CACHE || join(homedir(), ".cache/zerno/site");
 
@@ -214,7 +221,7 @@ export async function push(
   const sel = buildSelection(req, cat, copies);
   await call(cfg, "PUT", `/api/agent/selections/${req.slug}`, JSON.stringify(sel), "application/json", opts.fetch);
   out(`selection ${req.slug}: ${sel.frames.length} frames; copies made ${made}, uploaded ${sent} files (${(bytes / 1e6).toFixed(1)} MB)`);
-  out(`  ${cfg.url}/s/${req.slug}`);
+  out(`  ${pageUrl(cfg, `/s/${req.slug}`)}`);
   return sel;
 }
 
@@ -226,7 +233,7 @@ export interface Mirror {
 
 export async function pull(cfg: SiteConfig, opts: { path?: string; now?: Date; fetch?: Fetch } = {}): Promise<Mirror> {
   const decisions: Decision[] = await call(cfg, "GET", "/api/agent/decisions", undefined, undefined, opts.fetch);
-  const mirror: Mirror = { pulled_at: (opts.now ?? new Date()).toISOString().replace(/\.\d{3}Z$/, "Z"), site: cfg.url, decisions };
+  const mirror: Mirror = { pulled_at: (opts.now ?? new Date()).toISOString().replace(/\.\d{3}Z$/, "Z"), site: pageUrl(cfg), decisions };
   const path = opts.path ?? mirrorPath();
   mkdirSync(join(path, ".."), { recursive: true });
   writeFileSync(`${path}.tmp`, JSON.stringify(mirror, null, 2) + "\n");
