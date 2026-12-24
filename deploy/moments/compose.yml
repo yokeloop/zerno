@@ -3,6 +3,8 @@
 # no access to the review site or its data. Code /srv/zerno-moments/app (copied by
 # `pnpm zerno moments deploy`), albums /srv/zerno-moments/data (`zerno moments push`),
 # both read-only here. The name comes from the wildcard record of x9b.dev.
+# The same container serves the photographer's own page, helios-m42.x9b.dev, open to everybody:
+# data/_open, made by `pnpm zerno open push`.
 # /srv/zerno-moments/secret signs the visitors' cookies: made on fermi, mode 600.
 services:
   moments:
@@ -17,6 +19,7 @@ services:
     mem_limit: 512m
     environment:
       ZERNO_MOMENTS_DATA: /data
+      ZERNO_OPEN_HOST: helios-m42.x9b.dev
       PORT: "8080"
     volumes:
       - /srv/zerno-moments/app:/app:ro
@@ -34,10 +37,10 @@ services:
       - traefik.enable=true
       - traefik.docker.network=dokploy-network
       - traefik.http.middlewares.zerno-moments-https.redirectscheme.scheme=https
-      - traefik.http.routers.zerno-moments-web.rule=Host(`moments.x9b.dev`)
+      - traefik.http.routers.zerno-moments-web.rule=Host(`moments.x9b.dev`) || Host(`helios-m42.x9b.dev`)
       - traefik.http.routers.zerno-moments-web.entrypoints=web
       - traefik.http.routers.zerno-moments-web.middlewares=zerno-moments-https
-      - traefik.http.routers.zerno-moments.rule=Host(`moments.x9b.dev`)
+      - traefik.http.routers.zerno-moments.rule=Host(`moments.x9b.dev`) || Host(`helios-m42.x9b.dev`)
       - traefik.http.routers.zerno-moments.entrypoints=websecure
       - traefik.http.routers.zerno-moments.tls.certresolver=letsencrypt
       - traefik.http.services.zerno-moments.loadbalancer.server.port=8080

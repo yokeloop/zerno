@@ -57,6 +57,7 @@ import { makeBases } from "./site/base.ts";
 import { bangkokDay, putPage, removePage, cacheDir as siteCacheDir, checkRequest, findTools, listSelections as siteList, mirrorPath, pageUrl, pendingEdits, publishRender, allSeries, pull as sitePull, push as sitePush, pushPublished, putSeries, addPosts, replaceFrame, putTexts, readCatalog, readMirror, removeSelection as siteRemove, settlePost, siteConfig, sitePicks } from "./site/client.ts";
 import { nn, problems } from "./site/compose.ts";
 import { publishedHere, runQueue } from "./site/queue.ts";
+import { albumOfFolders, albumOfSeries, card as openCard, homeOf, makeCopies, openDir, openStoryPath, writeJson, type Copy, type OpenAlbum, type OpenStory } from "./moments/open.ts";
 import { buildAlbum, lockAlbum, momentsDir, pickedFor, readyPath, readPasswords, setPassword, storyPath, type Story } from "./moments/build.ts";
 import type { SitePicks } from "./series/picks.ts";
 import { takenDates } from "./series/taken.ts";
@@ -83,6 +84,7 @@ const HELP: Record<string, string> = {
   zerno import [<card>]                  copy the Fuji card into day folders and add the new frames to the OmaRAW catalog
   zerno series <prepare|build|keep|undo> [<run>]  post series from the frames picked in OmaRAW
   zerno site <push|pull|apply|series|add|replace|texts|queue|list|rm|deploy> [<file>|<slug>|<id>…]  the review site on fermi: selections out, decisions and edits back
+  zerno open push                                 the photographer's own page: every open series whole
   zerno moments <push|password|rm|deploy> [<album>] [<title>|<password>]  family albums on moments.x9b.dev, behind a password
 
 <post> — a folder path, NNN or NNN-slug. Details: zerno <command> --help
@@ -205,6 +207,12 @@ The review site (ZERNO_SITE_URL, ZERNO_SITE_PAGE and ZERNO_SITE_TOKEN in ~/.conf
                /srv/zerno-site/app on fermi and restarts the
                container of the Dokploy stack zerno/site (deploy/site/compose.yml).
 Only the copies of the frames named leave einstein, never a raw file.`,
+  open: `zerno open push
+
+Builds the photographer's own page (https://helios-m42.x9b.dev) from the series named in
+~/.local/state/zerno/open.json and copies it to fermi: the picked frames of each series and those of
+its posts, 1600 px, without EXIF. What is no longer named there leaves the page. Run it again after
+\`site queue\` told the site that a post is out. The code goes out with \`zerno moments deploy\`.`,
   moments: `zerno moments <push|password|rm|deploy> [<album>] [<title>|<password>]
 
 Family albums for the relatives, open to the internet at https://moments.x9b.dev/<album> behind a password:
@@ -842,6 +850,8 @@ async function cmdSite(sub: string | undefined, arg: string | undefined, rest: s
       });
       const { list, covers } = publishedHere(root, cache, exec);
       await pushPublished(cfg, list, covers);
+      // the open page shows what is out by now
+      if (existsSync(openStoryPath())) await cmdOpen("push");
       return ok;
     }
     case "deploy": {
@@ -957,6 +967,59 @@ async function cmdMoments(sub: string | undefined, slug: string | undefined, arg
   }
 }
 
+const OPEN_ORIGIN = "https://helios-m42.x9b.dev";
+/** The photographer's own page: every open series whole, `src/moments/open.ts`. */
+async function cmdOpen(sub: string | undefined): Promise<boolean> {
+  if (sub !== "push") fail(`zerno open push\n\n${HELP.open}`, 2);
+  if (!existsSync(openStoryPath())) fail(`nothing is open: ${openStoryPath()} is not there`);
+  const story: OpenStory = JSON.parse(readFileSync(openStoryPath(), "utf8"));
+  const cfg = siteConfig(), tools = findTools(), dir = openDir(), root = postsRoot();
+  mkdirSync(dir, { recursive: true });
+  const head = { authorization: `Bearer ${cfg.token}` };
+  const get = async (path: string) => {
+    const r = await fetch(cfg.url + path, { headers: head });
+    if (!r.ok) fail(`the review site: ${path} answers ${r.status}`);
+    return r;
+  };
+  const all = ((await (await get("/api/series")).json()) as { series: import("./site/compose.ts").Series[] }).series;
+  const size = (file: string) => { const [w, h] = execFileSync(tools.magick, ["identify", "-format", "%w %h", file], { encoding: "utf8" }).split(" ").map(Number); return { w, h }; };
+  const albums = new Map<string, OpenAlbum>(), copies: Copy[] = [], out: { slug: string; n: number; date: string }[] = [];
+  for (const o of story.series) {
+    if (o.folders) {
+      const ids = readdirSync(root).filter((d) => d.includes(`-${o.folders}-`)).flatMap((d) => readdirSync(join(root, d))).map((f) => Number(f.match(/^\d\d-(\d+)\.jpg$/)?.[1])).filter(Boolean);
+      const taken = readCatalog(ids);
+      const a = albumOfFolders(root, o.folders, o, (id) => taken.get(id)?.captured, size);
+      albums.set(o.slug, a.album);
+      copies.push(...a.copies);
+      a.album.chapters.forEach((c, i) => out.push({ slug: o.slug, n: c.n, date: a.dates[i] }));
+      continue;
+    }
+    const s = all.find((x) => x.slug === o.slug);
+    if (!s) fail(`no series ${o.slug} on the review site`);
+    const frames = ((await (await get(`/api/selections/${o.from ?? o.slug}`)).json()) as { frames: import("./site/store.ts").FrameOut[] }).frames;
+    // the size is read off the copy, once it is here
+    const a = albumOfSeries(s, frames, o, () => ({ w: 0, h: 0 }));
+    if (a.left.length) console.log(`  ${o.slug}: ${a.left.map((id) => `#${id}`).join(", ")} without a render, left out`);
+    albums.set(o.slug, a.album);
+    copies.push(...a.copies);
+    for (const p of s!.posts) if (p.state === "published" && p.date) out.push({ slug: o.slug, n: p.n, date: p.date });
+  }
+  await makeCopies(dir, copies, async (name, to) => writeFileSync(to, new Uint8Array(await (await get(`/img/${name}`)).arrayBuffer())), tools.magick, (l) => console.log(l));
+  for (const [slug, a] of albums) for (const p of a.photos) Object.assign(p, size(join(dir, slug, "m", p.file)));
+  const home = homeOf(story, albums, out);
+  for (const [slug, a] of albums) {
+    writeJson(join(dir, slug, "album.json"), a);
+    const cover = home.wide?.slug === slug ? home.wide.photo : a.photos[0];
+    await openCard(tools.magick, join(dir, slug, "m", cover.file), join(dir, slug, "card.jpg"));
+  }
+  writeJson(join(dir, "open.json"), home);
+  const host = process.env.ZERNO_SITE_SSH || "mrbzzz@100.96.179.125", port = process.env.ZERNO_SITE_SSH_PORT || "49222", to = `${host}:/srv/zerno-moments/data/_open/`;
+  // the photos first, the lists that name them after, what is gone last
+  for (const more of [["--exclude=*.json"], [], ["--delete"]]) execFileSync("rsync", ["-a", "-e", `ssh -p ${port}`, ...more, `${dir}/`, to], { stdio: "inherit" });
+  console.log(`open: ${albums.size} series, ${[...albums.values()].reduce((k, a) => k + a.photos.length, 0)} photos\n  ${OPEN_ORIGIN}`);
+  return true;
+}
+
 /** The site's picks from the mirror of the last zerno site pull; none when it was never pulled. */
 function siteForSeries(): SitePicks | undefined {
   const m = readMirror();
@@ -1067,6 +1130,9 @@ async function main(): Promise<void> {
       break;
     case "series":
       ok = await cmdSeries(positionals[0], positionals[1], values.rating);
+      break;
+    case "open":
+      ok = await cmdOpen(positionals[0]);
       break;
     case "moments":
       ok = await cmdMoments(positionals[0], positionals[1], positionals[2]);

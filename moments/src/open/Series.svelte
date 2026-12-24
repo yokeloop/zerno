@@ -49,10 +49,10 @@
   <header>
     <a class="home" href="/">{home.name}</a>
     <h1>{open.title}</h1>
-    <div><p>{open.lead}</p><p class="dim">{open.place}<br />{when(open.from, open.to)}</p></div>
+    <div><p>{open.lead}</p><p class="dim">{open.place}<br />{when(open.from, open.to)}{#if open.post}<br /><a href={open.post} target="_blank" rel="noopener">See the post on Instagram</a>{:else if open.post === ""}<br />Not on Instagram yet{/if}</p></div>
   </header>
   <main>{#each parts as g (g.shots[0].n)}
-    {#if g.chapter}<div class="post" id={String(g.chapter.n)}><h2>{g.chapter.name}</h2><p>{g.chapter.text}</p>{#if g.chapter.url}<a href={g.chapter.url} target="_blank" rel="noopener">See the post on Instagram</a>{/if}</div>
+    {#if g.chapter}<div class="post" id={String(g.chapter.n)}><h2>{g.chapter.name}</h2><p>{g.chapter.text}</p>{#if g.chapter.url}<a href={g.chapter.url} target="_blank" rel="noopener">See the post on Instagram</a>{:else}<span>Not on Instagram yet</span>{/if}</div>
     {:else if g.more}<div class="post"><h2>More from the series</h2></div>{/if}
     <div class={{ wide: g.wide }}><Rows shots={g.shots} open={show} alone={g.wide} english /></div>{/each}</main>
   {#if next}
@@ -76,6 +76,7 @@
   .post { display: grid; gap: 8px; padding: 44px 12px 12px; scroll-margin-top: 0; }
   .post h2 { font-size: clamp(26px, 2.6vw, 36px); }
   .post p { color: var(--dim); white-space: pre-line; }
+  .post span { color: #8c8c8c; }
   .post a { display: inline-flex; align-items: center; min-height: 44px; width: fit-content; text-underline-offset: 4px; text-decoration-color: #5c5c5c; }
   main > .post:first-child { padding-top: 12px; }
   .links { padding: 12px var(--side) 0; }
@@ -95,7 +96,7 @@
     main { gap: 6px; padding: 0 var(--side); }
     .post { grid-template-columns: minmax(0, 1fr) auto; column-gap: 48px; align-items: end; padding: 88px 0 16px; }
     .post p { grid-row: 2; }
-    .post a { grid-area: 1 / 2 / span 2; }
+    .post :is(a, span) { grid-area: 1 / 2 / span 2; }
     .wide { margin: 24px calc(var(--side) * -1); }
     .wide:first-child { margin-top: 0; }
     .wide + .wide { margin-top: -18px; }

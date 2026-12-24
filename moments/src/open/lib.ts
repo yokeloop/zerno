@@ -9,7 +9,7 @@ export interface Latest { slug: string; n: number; title: string; name: string; 
 /** A chapter of a series: one post with the frames in the photographer's order. */
 export interface Chapter { n: number; name: string; text: string; url?: string; count: number }
 /** /<slug>/album.json of an open series. */
-export interface Open { title: string; lead: string; place: string; from: string; to: string; photos: Photo[]; chapters: Chapter[] }
+export interface Open { title: string; lead: string; place: string; from: string; to: string; photos: Photo[]; chapters: Chapter[]; post?: string }
 
 export const pic = (slug: string, size: "s" | "m", p: Photo) => `/${slug}/${size}/${p.file}${p.v ? `?${p.v}` : ""}`;
 const say = (d: string, o: Intl.DateTimeFormatOptions) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-GB", { ...o, timeZone: "UTC" });

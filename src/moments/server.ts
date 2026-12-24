@@ -3,6 +3,7 @@
 // its folder are here, and it reads them, never writes. No dependencies beyond node.
 //
 //   ZERNO_MOMENTS_DATA    folder with one folder per album: album.json, auth.json, s/, m/, full/, *.zip
+//   ZERNO_OPEN_HOST       the name of the photographer's open page; its series are in <data>/_open (open.ts)
 //   ZERNO_MOMENTS_SECRET  file with the key that signs the visitors' cookies (default /secret)
 //   PORT                  default 8080
 
@@ -83,7 +84,10 @@ const HEADERS = {
   "content-security-policy": "default-src 'none'; img-src 'self'; font-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
 };
 
-export function createMoments(opts: { data: string; secret: string; page?: string; now?: () => number }): Server {
+/** The open page is there to be found and shared: by search engines and messengers alike. */
+const OPEN_HEADERS = { ...HEADERS, "x-robots-tag": "all", "referrer-policy": "strict-origin-when-cross-origin" };
+
+export function createMoments(opts: { data: string; secret: string; openHost?: string; page?: string; now?: () => number }): Server {
   if (!opts.secret || opts.secret.length < 32) throw new Error("the cookie key is 32 characters or more");
   const clock = opts.now ?? Date.now;
   const page = (f: string) => readFileSync(join(opts.page ?? join(HERE, "page"), f));
@@ -165,20 +169,61 @@ export function createMoments(opts: { data: string; secret: string; page?: strin
     answer(res, 303, "text/plain", "", { location: `/${slug}`, "set-cookie": `moments=${until}.${sign(slug, until, auth)}; Path=/${slug}; Max-Age=${DAYS * 86_400}; HttpOnly; Secure; SameSite=Lax` });
   }
 
+  /** The built page: file names of Vite carry a hash of the content. */
+  function built(_req: IncomingMessage, res: ServerResponse, path: string): void {
+    const own = path.match(/^\/-\/(mark\.svg|favicon\.png|apple-touch-icon\.png|assets\/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*\.(?:js|css|woff2))$/);
+    if (!own || !existsSync(join(opts.page ?? join(HERE, "page"), own[1]))) return answer(res, 404, "text/plain", "not found");
+    const type = { js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", svg: "image/svg+xml", png: "image/png", woff2: "font/woff2" }[own[1].split(".").at(-1)!]!;
+    answer(res, 200, type, page(own[1]), { "cache-control": !own[1].startsWith("assets/") ? "no-cache" : "public, max-age=31536000, immutable" });
+  }
+  /** The photographer's own page: only what `zerno open push` put into _open, nothing of the albums behind a password. */
+  function open(req: IncomingMessage, res: ServerResponse, path: string): void {
+    const dir = join(opts.data, "_open"), origin = `https://${opts.openHost}`;
+    const json = (f: string) => (existsSync(join(dir, f)) ? JSON.parse(readFileSync(join(dir, f), "utf8")) : null);
+    const home = json("open.json");
+    if (req.method !== "GET" && req.method !== "HEAD") return answer(res, 405, "text/plain", "", OPEN_HEADERS);
+    if (path === "/healthz") return answer(res, 200, "text/plain", "ok");
+    if (!home) return answer(res, 503, "text/plain", "nothing is open yet");
+    const series = home.series as { slug: string; title: string; strip: Photo[] }[];
+    if (path === "/robots.txt") return answer(res, 200, "text/plain", `User-agent: *\nAllow: /\nSitemap: ${origin}/sitemap.xml\n`, OPEN_HEADERS);
+    if (path === "/sitemap.xml") return answer(res, 200, "application/xml", `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${["", ...series.map((s) => s.slug)].map((s) => `<url><loc>${origin}/${s}</loc></url>`).join("")}</urlset>\n`, OPEN_HEADERS);
+    if (path === "/favicon.ico") return answer(res, 200, "image/png", page("favicon.png"), { ...OPEN_HEADERS, "cache-control": "public, max-age=86400" });
+    if (path === "/open.json") return answer(res, 200, "application/json; charset=utf-8", JSON.stringify(home), OPEN_HEADERS);
+    const at = path.match(/^\/([a-z0-9-]*)(?:\/(.*))?$/), slug = at?.[1] ?? "", rest = at?.[2] ?? "";
+    const own = series.find((s) => s.slug === slug);
+    if (!at || (slug && !own) || (!slug && rest)) return shown(res, 404, home, origin);
+    if (!rest) return shown(res, 200, home, origin, own ? { slug, ...json(join(slug, "album.json")) } : undefined);
+    if (rest === "album.json") return answer(res, 200, "application/json; charset=utf-8", readFileSync(join(dir, slug, "album.json")), OPEN_HEADERS);
+    const img = rest.match(/^(s|m)\/([^/]+)$/);
+    if (own && (rest === "card.jpg" || (img && FILE.test(img[2])))) {
+      const f = join(dir, slug, rest);
+      if (existsSync(f)) return answer(res, 200, "image/jpeg", readFileSync(f), { ...OPEN_HEADERS, "cache-control": img ? "public, max-age=31536000, immutable" : "public, max-age=3600" });
+    }
+    answer(res, 404, "text/plain", "not found", OPEN_HEADERS);
+  }
+  /** The page with the words a search engine and a messenger read before any script runs. */
+  function shown(res: ServerResponse, code: number, home: any, origin: string, a?: any): void {
+    const title = a ? `${a.title} – ${home.name}` : `${home.name}, photographs`, about = a ? `${a.lead} ${a.place}.` : home.about[0], url = `${origin}/${a?.slug ?? ""}`;
+    const card = a ? `${origin}/${a.slug}/card.jpg` : home.wide ? `${origin}/${home.wide.slug}/card.jpg` : "";
+    const og = { type: a ? "article" : "profile", site_name: home.name, locale: "en_GB", title, description: about, url, ...(card && { image: card, "image:type": "image/jpeg", "image:width": "1200", "image:height": "630" }) };
+    const person = { "@type": "Person", name: home.name, url: `${origin}/`, sameAs: home.links.map((l: any) => l.url) };
+    const data = a ? { "@context": "https://schema.org", "@type": "ImageGallery", name: a.title, description: a.lead, url, author: person } : { "@context": "https://schema.org", ...person, description: home.about.join(" ") };
+    const head = [`<meta name="description" content="${esc(about)}">`, `<meta name="author" content="${esc(home.name)}">`, code === 200 ? `<link rel="canonical" href="${url}">` : `<meta name="robots" content="noindex">`,
+      ...Object.entries(og).map(([k, v]) => `<meta property="og:${k}" content="${esc(String(v))}">`), `<meta name="twitter:card" content="summary_large_image">`,
+      `<script type="application/ld+json">${JSON.stringify(data).replace(/</g, "\\u003c")}</script>`].join("\n");
+    answer(res, code, "text/html; charset=utf-8", page("open.html").toString("utf8").replace(/<title>[^<]*<\/title>/, () => `<title>${esc(title)}</title>`).replace("<!--card-->", () => head), OPEN_HEADERS);
+  }
+
   async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const path = new URL(req.url ?? "/", "http://moments").pathname;
     const get = req.method === "GET" || req.method === "HEAD";
+    const host = (req.headers.host ?? "").toLowerCase().replace(/:\d+$/, "");
+    if (opts.openHost && host === opts.openHost) return !path.startsWith("/-/") ? open(req, res, path) : built(req, res, path);
     if (get && path === "/healthz") return answer(res, 200, "text/plain", "ok");
     if (get && path === "/robots.txt") return answer(res, 200, "text/plain", `${CARDS.map((a) => `User-agent: ${a}\n`).join("")}Allow: /\n\nUser-agent: *\nDisallow: /\n`);
     if (get && path === "/") return html(res, 200, "home.html");
     if (get && path === "/favicon.ico") return answer(res, 200, "image/png", page("favicon.png"), { "cache-control": "public, max-age=86400" });
-    // the built page: file names of Vite carry a hash of the content
-    const own = path.match(/^\/-\/(mark\.svg|favicon\.png|apple-touch-icon\.png|assets\/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*\.(?:js|css|woff2))$/);
-    if (get && own) {
-      const type = { js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", svg: "image/svg+xml", png: "image/png", woff2: "font/woff2" }[own[1].split(".").at(-1)!]!;
-      if (!existsSync(join(opts.page ?? join(HERE, "page"), own[1]))) return answer(res, 404, "text/plain", "not found");
-      return answer(res, 200, type, page(own[1]), { "cache-control": !own[1].startsWith("assets/") ? "no-cache" : "public, max-age=31536000, immutable" });
-    }
+    if (get && path.startsWith("/-/")) return built(req, res, path);
 
     const at = path.match(/^\/([a-z0-9-]+)(?:\/(.*))?$/);
     if (!at || !SLUG.test(at[1])) return answer(res, 404, "text/plain", "not found");
@@ -208,5 +253,5 @@ export function createMoments(opts: { data: string; secret: string; page?: strin
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT || 8080);
-  createMoments({ data: process.env.ZERNO_MOMENTS_DATA || "./moments-data", page: process.env.ZERNO_MOMENTS_PAGE, secret: readFileSync(process.env.ZERNO_MOMENTS_SECRET || "/secret", "utf8").trim() }).listen(port, () => console.log(`moments on :${port}`));
+  createMoments({ data: process.env.ZERNO_MOMENTS_DATA || "./moments-data", page: process.env.ZERNO_MOMENTS_PAGE, openHost: process.env.ZERNO_OPEN_HOST || undefined, secret: readFileSync(process.env.ZERNO_MOMENTS_SECRET || "/secret", "utf8").trim() }).listen(port, () => console.log(`moments on :${port}`));
 }

@@ -1,6 +1,6 @@
 # Albums and the photographer's own page
 
-Idea of the photographer, 2026-12-24. Started on the photographer's «делай»; NOTHING is open yet. The pages stand in `moments/open.html` and `moments/src/open/` (home, a series, the viewer without downloads), drawn from the real series, and on the canvas https://claude.ai/artifact/JgYgsStF2PiCdBp9Nxaz7F; the server does not serve them. The address: `helios-m42.x9b.dev` (photographer: a subdomain named as the Instagram account; a host name takes no underscore).
+Idea of the photographer, 2026-12-24. OPEN since 2026-12-25 with all 18 series that have posts (steps 1 and a part of 2 below; closing a selection, the button in grain, the wide frames in posts and the bot are still to come). The pages stand in `moments/open.html` and `moments/src/open/` (home, a series, the viewer without downloads), drawn from the real series, and on the canvas https://claude.ai/artifact/JgYgsStF2PiCdBp9Nxaz7F. The address: `helios-m42.x9b.dev` (photographer: a subdomain named as the Instagram account; a host name takes no underscore).
 
 ## What it is for (photographer, 2026-12-25)
 
