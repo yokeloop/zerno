@@ -1,6 +1,7 @@
 // The series and their posts on the page. What the photographer types or moves shows at once
 // and waits in `dirty` (kept in localStorage) until the site has it; writes go out one after
 // another, and an approval goes only after everything before it was saved.
+import { ask } from "./api.svelte";
 import { nn, type PostFrame, type PostState, type Published, type Series, type SeriesPost } from "../../../src/site/compose";
 
 export type { PostFrame, Published, Series, SeriesPost };
@@ -24,10 +25,10 @@ const keep = () => localStorage.setItem(KEY, JSON.stringify(pub.dirty));
 class Refusal extends Error {}
 
 async function call(method: string, path: string, body?: unknown): Promise<any> {
-  const r = await fetch(path, { method, headers: body === undefined ? {} : { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const r = await ask(path, { method, headers: body === undefined ? {} : { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
   if (r.ok) return r.json();
   const text = (await r.json().catch(() => ({}))).error ?? `${r.status}`;
-  throw r.status >= 500 ? new Error(text) : new Refusal(text);
+  throw r.status >= 500 || r.status === 401 ? new Error(text) : new Refusal(text);
 }
 
 const land = (s: Series) => {

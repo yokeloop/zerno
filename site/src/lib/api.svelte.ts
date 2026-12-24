@@ -8,10 +8,18 @@ const KEY = "zerno-pending-3";
 const load = (): Job[] => JSON.parse(localStorage.getItem(KEY) || "[]");
 const save = (q: Job[]) => localStorage.setItem(KEY, JSON.stringify(q));
 
-export const net = $state({ waiting: 0, offline: false, error: "" });
+/** `out`: the site asks to log in; what waits to be sent stays and goes out after it. */
+export const net = $state({ waiting: 0, offline: false, error: "", out: false });
+
+/** fetch that notices the door has closed. */
+export async function ask(path: string, init?: RequestInit): Promise<Response> {
+  const r = await fetch(path, init);
+  if (r.status === 401) net.out = true;
+  return r;
+}
 
 export async function get<T>(path: string): Promise<T> {
-  const r = await fetch(path);
+  const r = await ask(path);
   if (!r.ok) throw new Error(`${r.status} ${path}`);
   return r.json();
 }
@@ -21,7 +29,7 @@ export const selection = (slug: string) => get<{ summary: Summary; frames: Frame
 
 /** The selection is finished: the agent may take its picks for posts. False opens it again. */
 export async function finish(slug: string, done: boolean): Promise<Summary | null> {
-  const r = await fetch(`/api/selections/${slug}/done`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ done }) }).catch(() => null);
+  const r = await ask(`/api/selections/${slug}/done`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ done }) }).catch(() => null);
   if (!r?.ok) return (net.error = "The site did not take it, try again"), null;
   return r.json();
 }
@@ -54,8 +62,9 @@ export async function flush(): Promise<void> {
       const j = q[0];
       const r =
         j.kind === "decision"
-          ? await fetch("/api/decision", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: j.id, ...j.body }) })
-          : await fetch(`/api/edit/${j.id}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(j.body) });
+          ? await ask("/api/decision", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: j.id, ...j.body }) })
+          : await ask(`/api/edit/${j.id}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(j.body) });
+      if (r.status === 401) return void (busy = false);
       if (r.status >= 500) throw new Error(String(r.status));
       if (!r.ok) net.error = `refused: ${(await r.json().catch(() => ({}))).error ?? r.status}`;
       save(load().slice(1));

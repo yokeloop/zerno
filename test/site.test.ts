@@ -85,6 +85,7 @@ async function startSite() {
   const data = mkdtempSync(join(tmpdir(), "zerno-site-"));
   const dist = mkdtempSync(join(tmpdir(), "zerno-dist-"));
   writeFileSync(join(dist, "index.html"), "<!DOCTYPE html><title>zerno</title>");
+  owner(data, "secret", Date.parse(NOW));
   const { server, store } = createSite({ data, token: "secret", now: () => new Date(NOW), static: dist });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -339,6 +340,7 @@ test("server: the built page and its assets", async () => {
   writeFileSync(join(dist, "index.html"), "<!doctype html><title>zerno</title>");
   writeFileSync(join(dist, "assets", "index-x.js"), "console.log(1)");
   const data = mkdtempSync(join(tmpdir(), "zerno-site-"));
+  owner(data, "t");
   const { server } = createSite({ data, token: "t", static: dist });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -354,6 +356,7 @@ test("server: the built page and its assets", async () => {
 
 test("track: OwnTracks points need the password, only locations are kept", async () => {
   const data = mkdtempSync(join(tmpdir(), "zerno-site-"));
+  owner(data, "t");
   const { server } = createSite({ data, token: "t", trackToken: "pw", static: data });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -373,6 +376,9 @@ test("track: OwnTracks points need the password, only locations are kept", async
 });
 
 import { baseKey, shotLine } from "../src/site/base.ts";
+import { asOwner, owner } from "./login.ts";
+
+const fetch = asOwner;
 
 test("base: what makes a base copy out of date; the shot in one line", () => {
   assert.equal(baseKey(undefined, 4), "r:4");

@@ -12,6 +12,9 @@ import { NO_EDIT } from "../src/site/edit.ts";
 import { publishedHere, runQueue, type QueueDeps } from "../src/site/queue.ts";
 import { createSite } from "../src/site/server.ts";
 import { Store, type FrameIn } from "../src/site/store.ts";
+import { asOwner, owner } from "./login.ts";
+
+const fetch = asOwner;
 
 const AT = new Date("2026-12-22T06:00:00Z"); // 13:00 in Bangkok
 const NOW = AT.toISOString();
@@ -167,7 +170,9 @@ test("store: a frame is in one post only and every post has ten", () => {
 });
 
 test("server: the photographer writes without a token, the agent's routes need it", async () => {
-  const { server, store } = createSite({ data: mkdtempSync(join(tmpdir(), "zerno-series-")), token: "secret", now: () => AT });
+  const data = mkdtempSync(join(tmpdir(), "zerno-series-"));
+  owner(data, "secret", AT.getTime());
+  const { server, store } = createSite({ data, token: "secret", now: () => AT });
   fill(store);
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;

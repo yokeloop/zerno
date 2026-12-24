@@ -1,18 +1,23 @@
 // The review site: the built Svelte page (site/) for the phone and the laptop,
 // the photographer's decisions and edits, and the JPEG copies of the selections the agent pushed. Runs on
-// fermi behind Traefik with the tailnet-only middleware; the agent's writes also
-// need ZERNO_SITE_TOKEN. The photographer composes the posts of a series here too (compose.ts). No dependencies beyond node itself.
+// fermi behind Traefik, open to the internet since 2026-12-24: without a login (auth.ts) it gives
+// away the page's own code and nothing else. The agent and the bot come by a name of their own that
+// is tailnet only (ZERNO_AGENT_HOST), each with its token. The photographer composes the posts of a series here too (compose.ts). No dependencies beyond node itself.
 //
 //   ZERNO_SITE_DATA   folder of site.db and img/ (default ./site-data)
 //   ZERNO_SITE_STATIC folder of the built page (default dist/ next to this file, else site/dist)
 //   ZERNO_SITE_TOKEN  bearer token of the agent's writes (required)
 //   ZERNO_TRACK_TOKEN password of the phone's OwnTracks for POST /api/track (no track without it)
+//   ZERNO_AGENT_HOST  the only host name that answers /api/agent and /api/bot
 //   PORT              default 8080
 
 import { copyFileSync, createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { KeyObject } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
+import { Auth, botKey } from "./auth.ts";
 import { isDate, type Published } from "./compose.ts";
 import { SLUG, Store, trackPoints, type SelectionIn, type SeriesIn } from "./store.ts";
 
@@ -29,7 +34,23 @@ export interface SiteOptions {
   now?: () => Date;
   /** folder of the built page (index.html, assets/) */
   static?: string;
+  /** who may log in; <data>/auth.json when left out */
+  auth?: string;
+  agentHost?: string;
+  /** Telegram's public key, another one in the tests */
+  telegram?: KeyObject;
 }
+
+const digest = (s: string) => createHash("sha256").update(s).digest();
+const equal = (a: string, b: string) => timingSafeEqual(digest(a), digest(b));
+
+const HEADERS = {
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "no-referrer",
+  "x-robots-tag": "noindex, nofollow, noarchive",
+  "strict-transport-security": "max-age=31536000",
+  "content-security-policy": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'",
+};
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -59,9 +80,9 @@ async function body(req: IncomingMessage, max: number): Promise<Buffer> {
   return Buffer.concat(parts);
 }
 
-async function json(req: IncomingMessage): Promise<any> {
+async function json(req: IncomingMessage, max = MAX_JSON): Promise<any> {
   try {
-    return JSON.parse((await body(req, MAX_JSON)).toString("utf8"));
+    return JSON.parse((await body(req, max)).toString("utf8"));
   } catch (e) {
     if ((e as any).code === 413) throw e;
     throw Object.assign(new Error("body is not JSON"), { code: 400 });
@@ -117,12 +138,67 @@ export function createSite(opts: SiteOptions): { server: Server; store: Store } 
   const now = () => clock().toISOString().replace(/\.\d{3}Z$/, "Z");
   const dist = opts.static ?? staticDir();
 
-  const agent = (req: IncomingMessage) => req.headers.authorization === `Bearer ${opts.token}`;
+  const auth = new Auth(opts.auth ?? join(opts.data, "auth.json"), opts.token, () => clock().getTime(), opts.telegram);
+  const agent = (req: IncomingMessage) => equal(req.headers.authorization ?? "", `Bearer ${opts.token}`);
+  const bot = (req: IncomingMessage) => equal(req.headers.authorization ?? "", `Bearer ${botKey(opts.token)}`);
+  const hostOf = (req: IncomingMessage) => (req.headers.host ?? "").toLowerCase();
+  // Traefik writes the address it saw into X-Real-Ip itself
+  const ipOf = (req: IncomingMessage) => String(req.headers["x-real-ip"] ?? req.socket.remoteAddress ?? "");
 
   async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? "/", "http://site");
     const path = url.pathname;
     const m = req.method ?? "GET";
+    for (const [k, v] of Object.entries(HEADERS)) res.setHeader(k, v);
+    const inner = !opts.agentHost || hostOf(req) === opts.agentHost;
+    if (!inner && /^\/api\/(agent|bot)(\/|$)/.test(path)) return send(res, 404, { error: "not found" });
+
+    // --- the way in ---
+    if (m === "GET" && path === "/healthz") return send(res, 200, { ok: true });
+    // a write made by another site in the photographer's browser is refused
+    if (m !== "GET" && m !== "HEAD" && req.headers.origin && !agent(req)) {
+      let from = "";
+      try {
+        from = new URL(req.headers.origin).host;
+      } catch {}
+      if (from !== hostOf(req)) return send(res, 403, { error: "another site" });
+    }
+    if (m === "POST" && path === "/api/login/telegram") {
+      const b = await json(req, 16 << 10);
+      if (typeof b?.data !== "string" || !auth.launched(b.data)) return send(res, 401, { error: "not the owner" });
+      res.setHeader("set-cookie", auth.cookie());
+      return send(res, 200, { ok: true });
+    }
+    if (m === "POST" && path === "/api/login/start") {
+      const a = auth.start(String(req.headers["user-agent"] ?? ""), ipOf(req));
+      return a ? send(res, 200, a) : send(res, 429, { error: "too many logins wait, try in five minutes" });
+    }
+    if (m === "POST" && path === "/api/login/poll") {
+      const state = auth.poll((await json(req, 1 << 10))?.id);
+      if (state === "yes") res.setHeader("set-cookie", auth.cookie());
+      return send(res, 200, { state });
+    }
+    if (m === "POST" && path === "/api/logout") {
+      res.setHeader("set-cookie", Auth.gone);
+      return send(res, 200, { ok: true });
+    }
+    if (path.startsWith("/api/bot/")) {
+      if (!bot(req)) return send(res, 401, { error: "bot token required" });
+      const q = path.match(/^\/api\/bot\/login\/([0-9a-f]{32})$/);
+      if (m === "GET" && q) {
+        const x = auth.question(q[1]);
+        return x ? send(res, 200, x) : send(res, 404, { error: "no such login" });
+      }
+      if (m === "POST" && q) return send(res, 200, { ok: auth.answer(q[1], (await json(req, 1 << 10))?.number) });
+      if (m === "POST" && path === "/api/bot/logout") return auth.endAll(), send(res, 200, { ok: true });
+      return send(res, 404, { error: "not found" });
+    }
+    // open without a login: the page's own code, which holds nothing of the photographer's, and the
+    // phone's track with a password of its own
+    const page = m === "GET" && (path === "/" || /^\/(s|albums|queue|agent|library)(\/|$)/.test(path) || /^\/assets\/[A-Za-z0-9._-]+$/.test(path) || /^\/[A-Za-z0-9._-]+\.(?:webmanifest|js|png|svg|ico)$/.test(path));
+    const track = m === "POST" && path === "/api/track";
+    if (!page && !track && !agent(req) && !auth.known(req.headers.cookie)) return send(res, 401, { error: "log in first" });
+    if (m === "GET" && path === "/api/me") return send(res, 200, { ok: true });
 
     // the page's own files at the root: the manifest, the service worker, icons, film tables
     if (m === "GET" && /^\/(?:[A-Za-z0-9_-]+\/)?[A-Za-z0-9._-]+\.(?:webmanifest|js|png|svg|ico|json)$/.test(path) && !path.startsWith("/api/") && !path.startsWith("/assets/")) {
@@ -149,8 +225,6 @@ export function createSite(opts: SiteOptions): { server: Server; store: Store } 
       createReadStream(file).pipe(res);
       return;
     }
-    if (m === "GET" && path === "/healthz") return send(res, 200, { ok: true });
-
     if (m === "GET" && path.startsWith("/img/")) {
       const name = path.slice(5);
       const file = join(imgDir, name);
@@ -190,7 +264,7 @@ export function createSite(opts: SiteOptions): { server: Server; store: Store } 
     if (m === "POST" && path === "/api/track") {
       const basic = (req.headers.authorization ?? "").match(/^Basic (.+)$/);
       const pass = basic ? Buffer.from(basic[1], "base64").toString("utf8").split(":").slice(1).join(":") : "";
-      if (!opts.trackToken || pass !== opts.trackToken) return send(res, 401, { error: "track password required" });
+      if (!opts.trackToken || !equal(pass, opts.trackToken)) return send(res, 401, { error: "track password required" });
       const raw = (await body(req, MAX_JSON)).toString("utf8").trim();
       if (raw) {
         let parsed: unknown;
@@ -321,7 +395,9 @@ export function createSite(opts: SiteOptions): { server: Server; store: Store } 
   const server = createServer((req, res) => {
     route(req, res).catch((e) => {
       const code = (e as any).code;
-      send(res, typeof code === "number" ? code : 500, { error: (e as Error).message });
+      if (res.headersSent) return res.destroy();
+      send(res, typeof code === "number" ? code : 500, { error: typeof code === "number" ? (e as Error).message : "the site failed" });
+      if (typeof code !== "number") console.error((e as Error).message);
     });
   });
   return { server, store };
@@ -329,7 +405,7 @@ export function createSite(opts: SiteOptions): { server: Server; store: Store } 
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const data = process.env.ZERNO_SITE_DATA ?? "site-data";
-  const { server } = createSite({ data, token: process.env.ZERNO_SITE_TOKEN ?? "", trackToken: process.env.ZERNO_TRACK_TOKEN || undefined });
+  const { server } = createSite({ data, token: process.env.ZERNO_SITE_TOKEN ?? "", trackToken: process.env.ZERNO_TRACK_TOKEN || undefined, agentHost: process.env.ZERNO_AGENT_HOST || undefined });
   const port = Number(process.env.PORT ?? 8080);
   server.listen(port, () => console.log(`zerno site on :${port}, data ${data}`));
   for (const sig of ["SIGTERM", "SIGINT"] as const) process.on(sig, () => server.close(() => process.exit(0)));

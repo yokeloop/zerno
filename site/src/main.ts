@@ -2,6 +2,9 @@ import "@fontsource-variable/inter";
 import { mount } from "svelte";
 import App from "./App.svelte";
 import "./app.css";
+import { settle } from "./lib/telegram";
+
+settle();
 
 mount(App, { target: document.getElementById("app")! });
 

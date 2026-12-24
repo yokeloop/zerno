@@ -150,11 +150,13 @@ async function capture(base, out) {
   const vars = { sel: process.env.SEL ?? "yazyk-goroda", frame: process.env.FRAME ?? "1984", series: process.env.SERIES ?? "beware-bike" };
   mkdirSync(join(out, "img"), { recursive: true });
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
+  // the site asks for a login since 2026-12-24: the agent's token stands for one
+  const token = readFileSync(join(process.env.HOME, ".config/zerno/site.env"), "utf8").match(/^ZERNO_SITE_TOKEN=(.+)$/m)[1].trim();
   const seen = {}, done = {};
   const only = process.env.ONLY?.split(",");
   await Promise.all(
     Object.entries(SCREENS).filter(([n]) => !only || only.includes(n)).map(async ([name, [title, path, w, h, before]]) => {
-      const ctx = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: w < 900, isMobile: w < 900, reducedMotion: "reduce" });
+      const ctx = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: w < 900, isMobile: w < 900, reducedMotion: "reduce", extraHTTPHeaders: { authorization: `Bearer ${token}` } });
       const p = await ctx.newPage();
       await p.goto(base + path.replace(/\{(\w+)\}/g, (_, k) => vars[k]), { waitUntil: "networkidle" });
       await p.waitForTimeout(1200);

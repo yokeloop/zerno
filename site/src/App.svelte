@@ -12,6 +12,8 @@
   import Agent from "./Agent.svelte";
   import Editor from "./Editor.svelte";
   import Grid from "./Grid.svelte";
+  import Login from "./Login.svelte";
+  import { backButton } from "./lib/telegram";
   import { motion } from "./lib/motion";
   import { EASE } from "./lib/moves";
   import { loadSeries, pub } from "./lib/posts.svelte";
@@ -162,6 +164,7 @@
     was = to;
     content.animate([{ opacity: 0, transform: d && !wide ? `translate3d(${d * 28}px, 0, 0)` : "none" }, { opacity: 1, transform: "none" }], { duration: motion(180), easing: EASE });
   });
+  $effect(() => backButton(path !== "/"));
   const waiting = $derived(status?.waiting.length ?? 0);
   const synced = $derived.by(() => {
     if (!syncedAt) return "not yet";
@@ -176,6 +179,7 @@
   ] as const;
 </script>
 
+{#if net.out}<Login />{:else}
 {#if !list && !error}<Splash note="Selections from the site" />{/if}
 
 <div class={["shell", wide && "wide"]}>
@@ -256,6 +260,8 @@
   <div class="net">Offline — {net.waiting} {net.waiting === 1 ? "change waits" : "changes wait"}, sent when the site answers</div>
 {:else if net.error}
   <button class="net err" onclick={() => (net.error = "")}>{net.error}</button>
+{/if}
+
 {/if}
 
 <style>

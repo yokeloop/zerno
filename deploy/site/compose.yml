@@ -1,10 +1,14 @@
 # The review site on fermi: Dokploy compose stack "site" in project "zerno".
 # Code: /srv/zerno-site/app (src/site/*, copied by `pnpm zerno site deploy`),
 # data: /srv/zerno-site/data (site.db, img/). No published port: Traefik reaches
-# the container over dokploy-network; the route is tailnet only (DNS record
-# photo.x9b.dev -> 100.96.179.125 and the tailnet-only middleware, both needed).
+# the container over dokploy-network by two names:
+#   photo.x9b.dev        open to the internet (the wildcard record of x9b.dev), behind the
+#                        login of src/site/auth.ts; /api/agent and /api/bot do not exist there
+#   grain-agent.x9b.dev  the agent and the bot: a DNS record to 100.96.179.125 and the
+#                        tailnet-only middleware, both needed
 # ZERNO_SITE_TOKEN and ZERNO_TRACK_TOKEN (the phone's OwnTracks password) come
-# from the stack's environment in Dokploy, never from git.
+# from the stack's environment in Dokploy, never from git; who may log in is
+# /srv/zerno-site/data/auth.json (mode 600).
 services:
   site:
     image: node:26-alpine
@@ -16,6 +20,7 @@ services:
       ZERNO_SITE_DATA: /data
       ZERNO_SITE_TOKEN: ${ZERNO_SITE_TOKEN}
       ZERNO_TRACK_TOKEN: ${ZERNO_TRACK_TOKEN}
+      ZERNO_AGENT_HOST: grain-agent.x9b.dev
       PORT: "8080"
     volumes:
       - /srv/zerno-site/app:/app:ro
@@ -31,13 +36,17 @@ services:
     labels:
       - traefik.enable=true
       - traefik.docker.network=dokploy-network
+      - traefik.http.middlewares.zerno-site-https.redirectscheme.scheme=https
       - traefik.http.routers.zerno-site-web.rule=Host(`photo.x9b.dev`)
       - traefik.http.routers.zerno-site-web.entrypoints=web
-      - traefik.http.routers.zerno-site-web.middlewares=tailnet-only@file
+      - traefik.http.routers.zerno-site-web.middlewares=zerno-site-https
       - traefik.http.routers.zerno-site.rule=Host(`photo.x9b.dev`)
       - traefik.http.routers.zerno-site.entrypoints=websecure
       - traefik.http.routers.zerno-site.tls.certresolver=letsencrypt
-      - traefik.http.routers.zerno-site.middlewares=tailnet-only@file
+      - traefik.http.routers.zerno-site-agent.rule=Host(`grain-agent.x9b.dev`)
+      - traefik.http.routers.zerno-site-agent.entrypoints=websecure
+      - traefik.http.routers.zerno-site-agent.tls.certresolver=letsencrypt
+      - traefik.http.routers.zerno-site-agent.middlewares=tailnet-only@file
       - traefik.http.services.zerno-site.loadbalancer.server.port=8080
 networks:
   dokploy-network:

@@ -35,6 +35,7 @@
       </section>
     {/if}
   {/if}
+  <button class="out" onclick={() => fetch("/api/logout", { method: "POST" }).then(() => location.reload())}>Log out on this device</button>
 </main>
 
 <style>
@@ -49,5 +50,6 @@
   .t { flex: 1; display: flex; flex-direction: column; font-size: 13px; min-width: 0; }
   small { color: var(--dim); font-size: 12px; }
   .ring { width: 9px; height: 9px; border-radius: 50%; box-shadow: 0 0 0 2px var(--acc); margin-right: 6px; }
+  .out { display: block; width: 100%; min-height: 52px; margin-top: 28px; border: 1px solid var(--line); border-radius: 12px; background: none; font-size: 15px; }
   .ok { color: var(--pick); margin-right: 6px; }
 </style>

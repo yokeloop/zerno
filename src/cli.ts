@@ -734,7 +734,7 @@ async function cmdSite(sub: string | undefined, arg: string | undefined, rest: s
       // the picks of a family album are rendered once, in full size, and `moments push` takes that render
       const albums = new Map<number, string>();
       for (const slug of Object.keys(readPasswords())) {
-        const a = await fetch(`${cfg.url}/api/selections/${slug}`);
+        const a = await fetch(`${cfg.url}/api/selections/${slug}`, { headers: { authorization: `Bearer ${cfg.token}` } });
         if (a.ok) for (const f of ((await a.json()) as { frames: { id: number; flag: number }[] }).frames) if (f.flag === 1) albums.set(f.id, slug);
       }
       const fresh = (id: number) => readyPath(albums.get(id)!, id, "new");
@@ -845,12 +845,12 @@ async function cmdSite(sub: string | undefined, arg: string | undefined, rest: s
       return ok;
     }
     case "deploy": {
-      // the server is four files and node itself: copy them to fermi and restart the container
+      // the server is five files and node itself: copy them to fermi and restart the container
       const host = process.env.ZERNO_SITE_SSH || "mrbzzz@100.96.179.125";
       const port = process.env.ZERNO_SITE_SSH_PORT || "49222";
       const here = dirname(fileURLToPath(import.meta.url));
       execFileSync("pnpm", ["site:build"], { stdio: ["ignore", "ignore", "inherit"], cwd: join(here, "..") });
-      const files = ["server.ts", "store.ts", "edit.ts", "compose.ts"].map((f) => join(here, "site", f));
+      const files = ["server.ts", "auth.ts", "store.ts", "edit.ts", "compose.ts"].map((f) => join(here, "site", f));
       execFileSync("rsync", ["-a", "-e", `ssh -p ${port}`, ...files, `${host}:/srv/zerno-site/app/`], { stdio: "inherit" });
       execFileSync("rsync", ["-a", "--delete", "-e", `ssh -p ${port}`, join(here, "../site/dist/"), `${host}:/srv/zerno-site/app/dist/`], { stdio: "inherit" });
       execFileSync("ssh", ["-p", port, host, "docker restart $(docker ps -q --filter name=zerno-site) >/dev/null"], { stdio: "inherit" });
@@ -895,7 +895,7 @@ async function cmdMoments(sub: string | undefined, slug: string | undefined, arg
     case "push": {
       if (!readPasswords()[slug!]) fail(`set the password first: zerno moments password ${slug} <password>`);
       const cfg = siteConfig();
-      const r = await fetch(`${cfg.url}/api/selections/${slug}`);
+      const r = await fetch(`${cfg.url}/api/selections/${slug}`, { headers: { authorization: `Bearer ${cfg.token}` } });
       if (!r.ok) fail(`no selection ${slug} on the review site`);
       const sel = (await r.json()) as { summary: { title: string }; frames: import("./site/store.ts").FrameOut[] };
       const frames = pickedFor(sel.frames);
