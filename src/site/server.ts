@@ -129,7 +129,7 @@ export function createSite(opts: SiteOptions): { server: Server; store: Store } 
       const file = join(dist, path);
       const type = TYPES[extname(file)];
       if (type && existsSync(file)) {
-        res.writeHead(200, { "content-type": type, "cache-control": path === "/sw.js" || path === "/manifest.webmanifest" ? "no-cache" : "public, max-age=86400" });
+        res.writeHead(200, { "content-type": type, "cache-control": path === "/sw.js" || path.endsWith(".webmanifest") ? "no-cache" : "public, max-age=86400" });
         createReadStream(file).pipe(res);
         return;
       }

@@ -94,3 +94,7 @@ Previews of thousands of frames do not go to `/tmp`: 2800 camera previews are 12
 ## Trials in a copy of the catalog
 
 Never try things in `~/.cache/zerno/sandbox`: `site push` renders the base copies there and refreshes it only when the real catalog is newer, so a trial left in it would end up in the previews. Copy the two databases into a folder of its own (`cp --reflink=auto`), delete it afterwards. A trial changes the frames it touched for the next trial too: jump back to the start (`engine.jumpHistory`) before measuring, or the numbers lie (2026-12-22: doubled shadows left on #1768 looked like a fault of the new tone scale).
+
+## The installed app keeps its first colours
+
+The phone's app was installed on 2026-12-21 with `#0e0e0e` in the manifest. The manifest turned black a day later, but the bar under the app stayed `rgb(14,14,14)` even after a reinstall (2026-12-24): Android's package of a web app is built by Google by the address and the `id` of the manifest. A change of the manifest's colours or icons gets a new file name and a new `id` (`site/public/grain.webmanifest`), then the app is installed again. What a package holds: `chrome://webapks` on the phone. Not confirmed on the phone yet.

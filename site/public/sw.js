@@ -1,12 +1,12 @@
 // zerno's service worker: the page opens without the network (its shell and film tables
 // from the cache), the copies of frames seen once stay for the next time, and the API
 // always goes to the site. Decisions and edits made offline wait in the page's own queue.
-const SHELL = "zerno-shell-v3";
+const SHELL = "zerno-shell-v4";
 const IMAGES = "zerno-img-v1";
 const MAX_IMAGES = 600;
 
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(SHELL).then((c) => c.addAll(["/", "/manifest.webmanifest", "/icon-192.png"])).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(SHELL).then((c) => c.addAll(["/", "/grain.webmanifest", "/icon-192.png"])).then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", (e) => {
   e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== SHELL && k !== IMAGES).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
