@@ -1,15 +1,17 @@
 <script lang="ts">
   // Calendar: a month with every post of the plan on its day, the posts of the chosen day
   // under it and, when a post is being dated, the time it goes out. A dot is a post, its
-  // colour the state; a ring is a day the plan only proposes, nobody chose it yet.
+  // colour the state; a ring is a day the plan only proposes, nobody chose it yet. Where there
+  // is room several months stand one under another.
   import { addMonth, dayName, monthDays, monthName, nextSlot, type DayItem } from "../lib/posts.svelte";
-  let { date, time = "", items, today, now = "", locked = false, pick, setTime, open }: {
-    date: string; time?: string; items: DayItem[]; today: string; now?: string; locked?: boolean;
+  let { date, time = "", items, today, now = "", locked = false, months = 1, pick, setTime, open }: {
+    date: string; time?: string; items: DayItem[]; today: string; now?: string; locked?: boolean; months?: number;
     pick: (date: string, time?: string) => void; setTime?: (time: string) => void; open?: (i: DayItem) => void;
   } = $props();
 
   let month = $state<string | null>(null);
   const shownMonth = $derived(month ?? date.slice(0, 7));
+  const run = $derived(Array.from({ length: months }, (_, i) => addMonth(shownMonth, i)));
   const byDay = $derived.by(() => {
     const m = new Map<string, DayItem[]>();
     for (const i of items) m.set(i.date, [...(m.get(i.date) ?? []), i]);
@@ -22,28 +24,31 @@
   // dating a post: a day that is over cannot be chosen, today only while a slot is left
   const dead = (d: string) => !!setTime && (locked || d < today || (d === today && !nextSlot(now)));
   function choose(d: string) {
-    month = d.slice(0, 7);
+    if (!run.includes(d.slice(0, 7))) month = d.slice(0, 7);
+    else month = shownMonth;
     pick(d, setTime && d === today && time <= now ? (nextSlot(now) ?? undefined) : undefined);
   }
 </script>
 
 <div class="cal">
-  <div class="top">
-    <button onclick={() => (month = addMonth(shownMonth, -1))} aria-label="Month before">‹</button>
-    <b>{monthName(shownMonth)}</b>
-    <button onclick={() => (month = addMonth(shownMonth, 1))} aria-label="Next month">›</button>
+  {#each run as mo, k (mo)}
+  <div class={["top", k && "more"]}>
+    {#if !k}<button onclick={() => (month = addMonth(shownMonth, -1))} aria-label="Month before">‹</button>{/if}
+    <b>{monthName(mo)}</b>
+    {#if !k}<button onclick={() => (month = addMonth(shownMonth, 1))} aria-label="Next month">›</button>{/if}
   </div>
   <div class="grid">
     {#each ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"] as w (w)}<span class="wd">{w}</span>{/each}
-    {#each monthDays(shownMonth) as d (d)}
+    {#each monthDays(mo) as d (d)}
       {const on = $derived(byDay.get(d) ?? [])}
-      <button class={["d", d === date && "on", d === today && "today", d.slice(0, 7) !== shownMonth && "out"]} disabled={dead(d)} onclick={() => choose(d)}
+      <button class={["d", d === date && "on", d === today && "today", d.slice(0, 7) !== mo && (months > 1 ? "gone" : "out")]} disabled={dead(d)} onclick={() => choose(d)}
         aria-label="{dayName(d)}{on.length ? `, ${on.length} ${on.length === 1 ? 'post' : 'posts'}` : ''}" aria-pressed={d === date}>
         {Number(d.slice(8))}
         <span class="dots">{#each on.slice(0, 4) as i (i.key)}<i class={[i.state, i.planned && "planned", i.here && "here"]}></i>{/each}</span>
       </button>
     {/each}
   </div>
+  {/each}
   <div class="key"><span><i class="published"></i>published</span><span><i class="queued"></i>queued</span><span><i class="approved"></i>approved</span><span><i class="draft"></i>draft</span><span><i class="draft planned"></i>proposed</span></div>
 
   <div class="list">
@@ -81,6 +86,8 @@
   .d:hover:not(:disabled) { background: var(--raised); }
   .d:disabled { color: var(--faint); cursor: default; }
   .d.out { opacity: .4; }
+  .d.gone { visibility: hidden; }
+  .top.more { justify-content: center; height: 40px; margin-top: 6px; }
   .d.today { border-color: var(--line); }
   .d.on { background: var(--raised); border-color: var(--acc); font-weight: 600; }
   .dots { display: flex; gap: 3px; height: 6px; }

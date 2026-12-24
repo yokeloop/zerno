@@ -13,6 +13,9 @@
     }),
   );
   let day = $state(bangkokNow()[0]);
+  // beside the plan there is room for the months ahead, as many as the height takes
+  let w = $state(innerWidth), h = $state(innerHeight);
+  const months = $derived(w < 1180 ? 1 : h >= 1150 ? 3 : 2);
   const next = $derived(plan.find((x) => x.p.state === "queued"));
   const note = (p: (typeof plan)[number]["p"]) =>
     p.off ? "The agent takes it off on its next run" : overdue(p) ? "Its time has passed: ask the agent whether it went out" : p.state === "queued" ? "In the bucket, the timer publishes it" : p.state === "approved" ? "Approved, tell the agent to queue it" : "Draft, only planned";
@@ -25,6 +28,8 @@
   );
   const parts = (d: string) => dayName(d).split(/[ ,]+/);
 </script>
+
+<svelte:window bind:innerWidth={w} bind:innerHeight={h} />
 
 <main>
   <p class="lead">Bangkok time. Posts of the same time leave ten minutes apart.</p>
@@ -47,7 +52,7 @@
     {#if pub.series}<p class="none">Nothing planned. Posts you approve in Albums come here with their day.</p>{/if}
   {/each}
   </div><div class="side">
-  {#if pub.series}<Calendar date={day} {items} today={bangkokNow()[0]} pick={(d) => (day = d)} open={(i) => (i.url ? window.open(i.url, "_blank", "noreferrer") : i.slug && go(`/albums/${i.slug}/${i.n}`))} />{/if}
+  {#if pub.series}<Calendar {months} date={day} {items} today={bangkokNow()[0]} pick={(d) => (day = d)} open={(i) => (i.url ? window.open(i.url, "_blank", "noreferrer") : i.slug && go(`/albums/${i.slug}/${i.n}`))} />{/if}
   {#if past.length}<div>
     <h2>Published</h2>
     {#each past as x (x.key)}
