@@ -31,6 +31,42 @@
     const t = film?.querySelector<HTMLElement>(`[data-f="${at}"]`);
     if (film && t) film.scrollTo({ left: t.offsetLeft - film.clientWidth / 2 + t.offsetWidth / 2, behavior: "instant" });
   });
+  // A swipe up closes the photo: it comes along with the finger and flies into its place in the
+  // grid from where it was let go. Sideways the browser scrolls the strip itself (touch-action),
+  // and a picture enlarged with two fingers is moved about as usual.
+  let up = $state(0), held = $state(false), zoomed = $state(false), from: { id: number; y: number; last: number; t: number; v: number } | null = null;
+  function down(e: PointerEvent) {
+    if (e.pointerType === "mouse" || zoomed) return;
+    if (!e.isPrimary) return drop();
+    from = { id: e.pointerId, y: e.clientY, last: e.clientY, t: e.timeStamp, v: 0 };
+  }
+  function move(e: PointerEvent) {
+    if (!from || e.pointerId !== from.id) return;
+    const dt = e.timeStamp - from.t;
+    if (dt > 0) from.v = 0.6 * ((e.clientY - from.last) / dt) + 0.4 * from.v;
+    from.last = e.clientY;
+    from.t = e.timeStamp;
+    held = true;
+    up = Math.min(0, e.clientY - from.y);
+  }
+  function lift(e: PointerEvent) {
+    if (!from || e.pointerId !== from.id) return;
+    // a finger that stopped before it was lifted has no speed left
+    const fast = e.timeStamp - from.t < 80 && from.v < -0.4;
+    if (up < -96 || (up < -24 && fast)) { from = null; close(); }
+    else drop();
+  }
+  function drop() {
+    from = null;
+    held = false;
+    up = 0;
+  }
+  onMount(() => {
+    const v = window.visualViewport, look = () => (zoomed = (v?.scale ?? 1) > 1.01);
+    v?.addEventListener("resize", look);
+    look();
+    return () => v?.removeEventListener("resize", look);
+  });
   function key(e: KeyboardEvent) {
     const n = at ?? 0, to = { ArrowLeft: n - 1, ArrowRight: n + 1, Home: 0, End: shots.length - 1 }[e.key];
     if (to !== undefined) { e.preventDefault(); go(to); }
@@ -39,10 +75,10 @@
 
 <svelte:window onkeydown={key} />
 
-<dialog bind:this={dialog} class={{ bare }} aria-label="Фотография" oncancel={(e) => { e.preventDefault(); close(); }}>
+<dialog bind:this={dialog} class={{ bare, held }} style:--stay={Math.max(0, 1 + up / 160)} aria-label="Фотография" oncancel={(e) => { e.preventDefault(); close(); }}>
   <div class="top"><span>{p.n + 1} из {shots.length}</span><!-- svelte-ignore a11y_autofocus --><button class="icon" aria-label="Закрыть" autofocus onclick={close}><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19" /></svg></button></div>
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="strip" bind:this={strip} onscroll={scrolled} onclick={() => (bare = !bare)}>
+  <div class={{ strip: true, zoomed }} bind:this={strip} style:transform={up ? `translateY(${up}px)` : undefined} onpointerdown={down} onpointermove={move} onpointerup={lift} onpointercancel={drop} onscroll={scrolled} onclick={() => (bare = !bare)}>
     {#each shots as s (s.n)}
       <div>{#if Math.abs(s.n - (at ?? 0)) <= 2}<img class={{ now: s.n === at }} src={src("m", s)} width={s.w} height={s.h} decoding="async" alt={s.title ? `${day(s.date)}, ${s.title}` : day(s.date)} style:background-image={`url("${src("s", s)}")`} />{/if}</div>
     {/each}
@@ -64,7 +100,10 @@
   .top { display: flex; align-items: center; justify-content: space-between; padding: 0 6px 0 16px; color: var(--dim); }
   .icon { display: grid; place-items: center; width: 48px; height: 48px; padding: 0; background: none; border: 0; color: var(--fg); cursor: pointer; }
   svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-  .strip { grid-area: 2 / 1; display: flex; overflow: auto hidden; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior: contain; }
+  .strip { grid-area: 2 / 1; display: flex; overflow: auto hidden; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior: contain; touch-action: pan-x pinch-zoom; transition: transform .2s cubic-bezier(.2, .7, .2, 1); }
+  .strip.zoomed { touch-action: auto; }
+  .held .strip { transition: none; }
+  .held:not(.bare) :is(.top, .low) { opacity: var(--stay); transition: none; }
   .strip > div { flex: 0 0 100%; display: grid; place-items: center; min-width: 0; height: 100%; scroll-snap-align: center; scroll-snap-stop: always; }
   .strip img { display: block; width: auto; height: auto; min-width: 0; min-height: 0; max-width: 100%; max-height: 100%; object-fit: contain; background: center / 100% 100% no-repeat; }
   .strip .now { view-transition-name: photo; }
