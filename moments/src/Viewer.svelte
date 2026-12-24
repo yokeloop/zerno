@@ -80,13 +80,13 @@
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class={{ strip: true, zoomed }} bind:this={strip} style:transform={up ? `translateY(${up}px)` : undefined} onpointerdown={down} onpointermove={move} onpointerup={lift} onpointercancel={drop} onscroll={scrolled} onclick={() => (bare = !bare)}>
     {#each shots as s (s.n)}
-      <div>{#if Math.abs(s.n - (at ?? 0)) <= 2}<img class={{ now: s.n === at }} src={src("m", s)} width={s.w} height={s.h} decoding="async" alt={s.title ? `${day(s.date)}, ${s.title}` : day(s.date)} style:background-image={`url("${src("s", s)}")`} />{/if}</div>
+      <div>{#if Math.abs(s.n - (at ?? 0)) <= 2}<img class={{ now: s.n === at }} src={src("m", s)} width={s.w} height={s.h} decoding="async" alt={day(s.date)} style:background-image={`url("${src("s", s)}")`} />{/if}</div>
     {/each}
   </div>
   <button class="icon prev" aria-label="Предыдущая" disabled={at === 0} onclick={() => go(p.n - 1)}><svg viewBox="0 0 24 24"><path d="M15 4l-8 8 8 8" /></svg></button>
   <button class="icon next" aria-label="Следующая" disabled={at === shots.length - 1} onclick={() => go(p.n + 1)}><svg viewBox="0 0 24 24"><path d="M9 4l8 8-8 8" /></svg></button>
   <div class="low">
-    <p><span>{day(p.date)}, {p.time}</span>{p.title}</p>
+    <p>{day(p.date)}, <span>{p.time}</span></p>
     <div class="film" bind:this={film}>
       {#each scene as s (s.n)}<button data-f={s.n} aria-label="Фотография {s.n + 1}" aria-current={s.n === at ? "true" : undefined} style:--q={s.w / s.h} onclick={() => go(s.n)}><img src={src("s", s)} alt="" loading="lazy" /></button>{/each}
     </div>
@@ -110,7 +110,7 @@
   .prev, .next { display: none; }
   .low { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0 16px 12px; font-size: 16px; line-height: 1.4; }
   .low p { font-weight: 500; }
-  .low span { display: block; color: var(--dim); font-weight: 400; }
+  .low span { color: var(--dim); font-weight: 400; }
   .low a { display: flex; align-items: center; min-height: 44px; padding: 0 18px; border: 1px solid var(--line); border-radius: 12px; text-decoration: none; font-size: 15px; font-weight: 600; }
   .film { display: none; }
   .top, .low, .prev, .next { transition: opacity .15s; }

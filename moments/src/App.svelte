@@ -18,7 +18,7 @@
     let n = 0;
     shots = a.chapters.flatMap((c) => c.days.flatMap((d) => d.scenes.flatMap((s) => {
       const from = n, to = n + s.photos.length - 1;
-      return s.photos.map((p) => ({ ...p, n: n++, date: d.date, time: p.taken.slice(11, 16), title: s.title, from, to }));
+      return s.photos.map((p) => ({ ...p, n: n++, date: d.date, time: p.taken.slice(11, 16), from, to }));
     })));
     document.title = a.title;
     album = a;

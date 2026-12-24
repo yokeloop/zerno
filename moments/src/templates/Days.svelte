@@ -1,6 +1,6 @@
 <script lang="ts">
   // The template «По дням»: places as chapters, each day one unbroken grid over the whole
-  // width, its scenes named under their first photos. The photos take the room, not the words.
+  // width under its date, without captions. The photos take the room, not the words.
   import { plural, short, span, src, weekday, type Album, type Shot } from "../lib.ts";
   import Downloads from "../ui/Downloads.svelte";
   import Rows from "../ui/Rows.svelte";
@@ -71,7 +71,7 @@
       {#each c.groups as d (d.id)}
         <article id={d.id} data-day>
           <h3>{span(d.days[0], d.days.at(-1)!)}{#if d.days.length === 1}{" "}<span>{weekday(d.days[0])}</span>{/if}</h3>
-          <Rows shots={d.shots} {open} dated={d.days.length > 1} />
+          <Rows shots={d.shots} {open} />
         </article>
       {/each}
     </section>

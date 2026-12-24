@@ -6,7 +6,6 @@ export interface Shot extends Photo {
   n: number;
   date: string;
   time: string;
-  title: string;
   /** the first and the last number of its scene */
   from: number;
   to: number;
