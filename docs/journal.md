@@ -2,6 +2,28 @@
 
 Newest first. Written by `/journal` (`.claude/skills/journal/SKILL.md`); times are UTC.
 
+## 2026-12-24
+
+### 11:26 UTC — the family album on its way out, a Telegram bot, a login for grain, and the editor made for a finger
+
+**What done:** Built `moments.x9b.dev` for the family album (its own public server behind a password, the page in Svelte with the template «По дням»), marked the edited frames of `family` as picked on the photographer's word and started carrying them into the RAF; the same render now goes into the album, so nothing is rendered twice. Built `grain-bot` (Go, `yokeloop/grain`, private; service on dirac), which tells the photographer about posts and long jobs. Reworked the editor on the phone: the crop as a mode of its own, the decision as a see-through bar over the photo, larger controls, moves that follow the finger. Wrote a login through Telegram so that grain can stand on the open internet; it is tested but NOT switched on.
+**Frames:** `family`: 342 of 342 picked; `site apply` had 218 of 334 done at 18:20 Bangkok, no refusals. 1882, 963 and 1585 were edited later and are carried after it by the same script, 1769 has no edit and is exported as it stands. 47 edits of other selections (mostly `one-window` and `window-shopping`, both Finished) wait for the word «перенеси».
+**Posts:** 033, 034 and 035 published (035: https://www.instagram.com/p/DhU3l8rGgdN/), 28 queued up to 2027-01-16, see `pnpm zerno queue`. Nine frames of `family` stand in queued posts too: their files were built before the family edits and do not change.
+**Code:** `src/moments/`, `moments/`, `src/notify.ts`, `src/site/{auth,server,apply}.ts`, `site/src/{Editor,Login,App,Agent}.svelte`, `site/src/lib/{moves,telegram,unpack,thumbs}.ts`, `site/src/lib/{Peek,Stage,Cropper}.svelte`, `site/src/ui/{Decide,GrainNumber,RulerSlider,SliderRow}.svelte`, `site/scripts/canvas.mjs`, `deploy/site/compose.yml`, `test/site-auth.test.ts`; in `~/grain`: `bot/`, `deploy/bot.sh`; passports in `~/dotfiles`.
+**Photographer's decisions:** edited frames of the family album count as picked. The album page: the photos take the room, not the words, no «Это вся поездка»; the names of the scenes are fine («все топ»). Crop: a swipe down goes in, a swipe up comes out and keeps the work. Moves must be smooth «но важно, чтобы мы не потеряли при этом быстродействие». grain is to be opened to the internet with a login through Telegram, in the bot and in the installed app, after the family album. Cloud password in Telegram is on. The review site and the album pages move to `yokeloop/grain` later. Messages to the agent through the bot: full access as in the terminal was chosen, then «Подожди, не делай. Давай спланируем и подумаем»: nothing of it is agreed.
+**Gotcha worth keeping:** a background wait can vanish without a word: look for the process, not only for its notice. A page's `pgrep -f` pattern may match the waiting shell itself; wait for a process id. Android builds an installed web app by the address and `id` of its manifest (`docs/pipeline.md`).
+**Wrong turn:** batches of frames in one OmaRAW process save only the start-up, about 3 s of 25 a frame, and the file is not byte for byte the same: left out.
+**Still open:** the login on the real Telegram was tried only with an imitation of it. Unconfirmed places: 3150, 3152, 3155, 3157 («Nobody's», out on 2027-01-14, says Thailand), 1943 and 340 («Wet season», 2026-12-28), 1314 and 3766 («Red lanterns»).
+**Next:** when `~/.cache/zerno/tools/finish2.sh` has ended (log `finish.log` in the session's scratchpad, «The album is ready» in Telegram): check https://moments.x9b.dev/family with its password, both archives and a phone's width, and give the photographer the link and the password (`pnpm zerno moments password family`). Then switch the login on, in the order written in `docs/handoff/2026-12-24-grain-login.md`.
+**Commit:** `1ff5060`…`6916f65`, `self`; grain `961e59d`, `39a9b5e`, branch `agent-in-telegram`.
+
+### 11:20 UTC — what happened between 2026-12-22 07:20 and this morning
+
+**What done:** The plan `docs/plans/site-ui-and-colour.md` was built: the editor as the frame's one screen, Color Mixer, curve, calibration, 92 films and a library of presets, the selection's own styles, halation with the CineStill presets, several posts a day with a calendar, selections by stage with Finish. More selections, their edits carried over (no refusals) and posts drafted from them for the photographer to compose.
+**Posts:** 038 to 063 composed and approved by the photographer on the site and queued.
+**Photographer's decisions:** a post more than an hour late waits for a new time; no post about Kecak, its selection was removed; every background black.
+**Commit:** `aeee104`…`cc6b29f`.
+
 ## 2026-12-22
 
 ### 07:20 UTC — the plan for the site settled, handed over to a fresh session
