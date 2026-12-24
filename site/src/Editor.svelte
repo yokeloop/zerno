@@ -536,11 +536,9 @@
 {#snippet amount()}
   {#if draft.look}
     <div class="amount">
-      <span class="muted">{lookInfo?.name ?? lookName(draft.look.key)}</span>
-      <input type="range" min="0" max="200" step="1" value={draft.look.amount} aria-label="Strength of the filter"
-        oninput={(e) => (draft.look = { ...draft.look!, amount: Number((e.currentTarget as HTMLInputElement).value) })} onchange={() => commit()} ondblclick={() => ((draft.look = { ...draft.look!, amount: 100 }), commit())} />
-      <span>{draft.look.amount}</span>
-      <button class={["eye", off.filter && "shut"]} title="Show the frame without the filter" aria-label="Filter on or off" onclick={() => (off.filter = !off.filter)}>{off.filter ? "◌" : "◉"}</button>
+      <SliderRow line={!wide} reset={100} label={lookInfo?.name ?? lookName(draft.look.key)} value={draft.look.amount} min={0} max={200} step={1} track="linear-gradient(90deg,#2a2a2a,#d9d9d9)" show={(v) => String(Math.round(v))}
+        input={(v) => (draft.look = { ...draft.look!, amount: v })} commit={(v) => ((draft.look = { ...draft.look!, amount: v }), commit())} />
+      <button class={["eye", off.filter && "shut"]} title="Show the frame without the filter" aria-label="Filter on or off" aria-pressed={!off.filter} onclick={() => (off.filter = !off.filter)}>{@render glyph(off.filter ? "eyeoff" : "eye")}</button>
     </div>
   {:else}<div class="amount none">No filter</div>{/if}
 {/snippet}
@@ -573,7 +571,7 @@
     <button class="fold" onclick={() => fold(s)} aria-expanded={!!open[s]}><i>{open[s] ? "▾" : "▸"}</i> {PANEL[s]}</button>
     {#if changedIn(s)}
       <button class="rs" onclick={() => resetSection(s)}>Reset</button>
-      <button class={["eye", off[s] && "shut"]} title="Show the frame without this section" aria-label="{PANEL[s]} on or off" onclick={() => (off[s] = !off[s])}>{off[s] ? "◌" : "◉"}</button>
+      <button class={["eye", off[s] && "shut"]} title="Show the frame without this section" aria-label="{PANEL[s]} on or off" aria-pressed={!off[s]} onclick={() => (off[s] = !off[s])}>{@render glyph(off[s] ? "eyeoff" : "eye")}</button>
     {/if}
   </div>
 {/snippet}
@@ -767,7 +765,9 @@
   .head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
   .wide :global(.seg) { display: flex; flex: none; } .wide :global(.seg button) { flex: 1; }
   .fold { background: none; border: 0; padding: 0; font-weight: 600; font-size: 13px; flex: 1; text-align: left; }
-  .eye { background: none; border: 0; color: var(--dim); font-size: 13px; }
+  .eye { flex: none; display: grid; place-items: center; background: none; border: 0; padding: 0; color: var(--dim); touch-action: manipulation; }
+  .eye :global(svg) { width: 17px; height: 17px; }
+  .phone .eye { width: 40px; height: 44px; margin-right: -10px; } .phone .eye :global(svg) { width: 21px; height: 21px; }
   .eye.shut { color: var(--acc); }
   .rs { background: none; border: 0; color: var(--dim); font-size: 12px; }
   .fold i { font-style: normal; color: var(--dim); }
@@ -819,11 +819,10 @@
   .ratio.on { border-color: var(--acc); color: var(--acc); }
   .turns { display: flex; align-items: center; gap: 6px; }
   .level { flex: 1; min-width: 0; }
-  .amount { display: grid; grid-template-columns: minmax(0, auto) 1fr 28px auto; gap: 10px; align-items: center; font-size: 13px; flex: 1; min-height: 28px; }
-  .wide .amount { flex: none; }
-  .amount > span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 130px; }
+  .amount { display: flex; align-items: center; gap: 8px; font-size: 13px; flex: 1; min-width: 0; min-height: 28px; --label: 104px; }
+  .amount > :global(.row) { flex: 1; min-width: 0; }
+  .wide .amount { flex: none; align-items: flex-start; } .wide .amount .eye { margin-top: 5px; }
   .amount.none { color: var(--dim); }
-  .amount input { accent-color: var(--acc); min-width: 0; }
   .stepper { display: flex; align-items: center; justify-content: space-between; border: 1px solid var(--line); border-radius: 10px; height: 34px; flex: none; }
   .stepper button { width: 44px; height: 32px; border: 0; background: none; font-size: 18px; line-height: 1; }
   .stepper span { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-variant-numeric: tabular-nums; min-width: 68px; justify-content: center; }

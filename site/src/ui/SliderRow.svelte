@@ -4,8 +4,8 @@
   // Double-click the label or the thumb to reset. `input` follows the drag, `commit` is
   // called once when the drag ends, which makes one step of the history. `line`: the phone's
   // row, all in one line, so a whole section fits under the picture.
-  let { line = false, label, value, min, max, step, track, show, input, commit }: {
-    line?: boolean; label: string; value: number; min: number; max: number; step: number; track: string;
+  let { line = false, reset = 0, label, value, min, max, step, track, show, input, commit }: {
+    line?: boolean; /** where a double-click takes it */ reset?: number; label: string; value: number; min: number; max: number; step: number; track: string;
     show: (v: number) => string; input: (v: number) => void; commit: (v: number) => void;
   } = $props();
 
@@ -20,18 +20,19 @@
 </script>
 
 <div class={["row", line && "line"]}>
-  <button class="label" ondblclick={() => commit(0)} title="Double-click to reset">{label}</button>
+  <button class="label" ondblclick={() => commit(reset)} title="Double-click to reset">{label}</button>
   <input class="val" value={typing ?? show(value)} onfocus={(e) => (typing = show(value), (e.currentTarget as HTMLInputElement).select())}
     oninput={(e) => (typing = (e.currentTarget as HTMLInputElement).value)} onblur={typed} onkeydown={(e) => e.key === "Enter" && (e.currentTarget as HTMLInputElement).blur()} />
   <input class="sl" type="range" {min} {max} {step} {value} style:--trk={track}
     oninput={(e) => input(Number((e.currentTarget as HTMLInputElement).value))}
     onchange={(e) => commit(Number((e.currentTarget as HTMLInputElement).value))} onpointerup={(e) => (e.currentTarget as HTMLElement).blur()}
-    ondblclick={() => commit(0)} />
+    ondblclick={() => commit(reset)} />
 </div>
 
 <style>
   .row { display: grid; grid-template-columns: 1fr 64px; align-items: center; row-gap: 2px; padding: 3px 0; }
   .label { text-align: left; background: none; border: 0; padding: 0; color: var(--dim); font-size: 13px; }
+  .label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .label:hover { color: var(--fg); }
   .val { width: 64px; text-align: right; background: none; border: 1px solid transparent; border-radius: 4px; padding: 1px 4px; font-size: 13px; font-variant-numeric: tabular-nums; }
   .val:hover, .val:focus { border-color: var(--line); outline: none; }
@@ -40,7 +41,7 @@
   .sl::-moz-range-track { height: 3px; border-radius: 2px; background: var(--trk); }
   .sl::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; border-radius: 50%; background: #d9d9d9; margin-top: -4.5px; box-shadow: 0 0 0 2px #1b1b1b; }
   .sl::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50%; background: #d9d9d9; border: 2px solid #1b1b1b; }
-  .line { grid-template-columns: 86px 1fr 52px; column-gap: 10px; height: 36px; padding: 0; }
+  .line { grid-template-columns: var(--label, 86px) 1fr 52px; column-gap: 10px; height: 36px; padding: 0; }
   .line .label { grid-row: 1; height: 36px; font-size: 14px; touch-action: manipulation; }
   .line .val { grid-row: 1; grid-column: 3; width: 52px; padding: 1px 0; font-size: 14px; }
   .line .sl { grid-row: 1; grid-column: 2; height: 36px; touch-action: pan-y; }
