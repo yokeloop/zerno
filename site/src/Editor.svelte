@@ -502,7 +502,7 @@
   let onceDrawn: (() => void) | null = null;
   /** A change of the room or of the crop: the photo goes to its new place instead of jumping there. */
   function morph(change: () => void) {
-    if (!track || wide || !motion(1) || !shown.w) return change();
+    if (!track || wide || !motion(1) || !shown.w) return put(0), change();
     const a = photo(), box0 = track.getBoundingClientRect();
     flushSync(change);
     const box1 = track.getBoundingClientRect(), t = track;
@@ -584,6 +584,28 @@
     else if (axis === "y" && dy > 90) (put(0), openCrop());
     else if (axis) back();
     else if (!caught) clean = !clean;
+  }
+  // out of the crop the way one came in, upwards, and what was done stays. Beside the rectangle, or
+  // in one with no room to go up or down, any pull up is that; in a rectangle that moves only a
+  // flick is, and it leaves the rectangle where it stood
+  let up0: { x: number; y: number; t: number; free: boolean; crop: Edit["crop"] } | null = null;
+  function cropDown(e: PointerEvent) {
+    const el = e.target as Element, c = draft.crop;
+    if (!cropping || wide || !e.isPrimary || el.closest(".hd")) return void (up0 = null);
+    up0 = { x: e.clientX, y: e.clientY, t: e.timeStamp, free: !el.closest(".crop") || !c || c.b - c.t > 0.995, crop: c && { ...c } };
+  }
+  function cropDrift(e: PointerEvent) {
+    const dy = up0 ? e.clientY - up0.y : 0;
+    if (up0?.free) put(0, dy < -8 && -dy > Math.abs(e.clientX - up0.x) ? Math.max(dy, -200) * 0.3 : 0);
+  }
+  function cropUp(e: PointerEvent) {
+    if (!up0) return;
+    const { x, y, t, free, crop } = up0, dy = y - e.clientY, ms = e.timeStamp - t;
+    up0 = null;
+    if (dy > Math.abs(e.clientX - x) * 1.5 && (free ? dy > 70 : dy > 90 && ms < 230)) {
+      draft.crop = crop;
+      endCrop(true);
+    } else if (free) back();
   }
   function lost() {
     clearTimeout(hold);
@@ -822,7 +844,7 @@
       </div>
       {#if strip}<div in:fly={{ y: -20, duration: motion(160) }}><Filmstrip {list} current={frame} go={(f) => ((strip = false), move(f))} h={76} /></div>{/if}
     {/if}
-    <div class="frame" onpointerdown={down} onpointermove={drift} onpointerup={lift} onpointercancel={lost} role="presentation">{@render picture()}</div>
+    <div class="frame" onpointerdown={down} onpointermove={drift} onpointerup={lift} onpointercancel={lost} onpointerdowncapture={cropDown} onpointermovecapture={cropDrift} onpointerupcapture={cropUp} onpointercancelcapture={() => up0 && ((up0 = null), back())} role="presentation">{@render picture()}</div>
     {#if !clean && !cropping}
       {#if !folded}
         <div class={["panel", (tool === "presets" || tool === "filters") && "flush"]} in:fly={{ y: 60, duration: motion(180), easing: cubicOut }}>
