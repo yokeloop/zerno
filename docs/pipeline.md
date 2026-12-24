@@ -98,3 +98,9 @@ Never try things in `~/.cache/zerno/sandbox`: `site push` renders the base copie
 ## The installed app keeps its first colours
 
 The phone's app was installed on 2026-12-21 with `#0e0e0e` in the manifest. The manifest turned black a day later, but the bar under the app stayed `rgb(14,14,14)` even after a reinstall (2026-12-24): Android's package of a web app is built by Google by the address and the `id` of the manifest. A change of the manifest's colours or icons gets a new file name and a new `id` (`site/public/grain.webmanifest`), then the app is installed again. What a package holds: `chrome://webapks` on the phone. Confirmed on the phone the same day.
+
+## Telegram
+
+- A link `t.me/<bot>?start=<code>` brings nothing to the bot when the chat is already open: Telegram only shows a Start button at the bottom, and people do not see it (2026-12-24). A step that waits for the link must also start from any message.
+- The address of the bot's app is set by the bot itself (`setChatMenuButton`, `grain-bot profile`); BotFather's Configure Mini App only adds the button in the bot's profile.
+- Telegram on Android keeps a header of its own over the page: Back at 27 px from the left, its buttons at 24 and 72 px from the right, on a screen 413 px wide. To try the page as there: a browser with `window.TelegramWebviewProxy = { postEvent() {} }` set before it loads, 413 × 807.
