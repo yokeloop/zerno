@@ -48,12 +48,22 @@
 
   export function go(to: string, replace = false) {
     if (to === path) return;
+    // a newer page waits on the site: the way to another screen is the moment to take it
+    if (stale && !to.includes("?") && !net.waiting && !net.offline && !Object.keys(pub.dirty).length) return void location.assign(to);
     if (replace) history.replaceState(null, "", to);
     else history.pushState(null, "", to);
     path = to;
     if (!to.includes("?")) scrollTo(0, 0);
   }
 
+  // an open tab learns that the site has a newer page: nothing is reloaded under the hand
+  let stale = false;
+  const mine = () => document.querySelector<HTMLScriptElement>('script[type="module"][src*="/assets/"]')?.getAttribute("src");
+  async function look() {
+    if (stale || document.visibilityState !== "visible" || !mine()) return;
+    const html = await fetch("/", { cache: "no-store" }).then((r) => (r.ok ? r.text() : "")).catch(() => "");
+    stale = html.includes("/assets/") && !html.includes(mine()!);
+  }
   async function loadList() {
     try {
       list = await selections();
@@ -126,12 +136,16 @@
     const pop = () => (path = location.pathname + location.search);
     const resize = () => (wide = innerWidth >= 900);
     const tick = setInterval(() => (now = Date.now()), 30000);
+    const news = setInterval(look, 300000);
+    document.addEventListener("visibilitychange", look);
     addEventListener("popstate", pop);
     addEventListener("resize", resize);
     return () => {
       removeEventListener("popstate", pop);
       removeEventListener("resize", resize);
       clearInterval(tick);
+      clearInterval(news);
+      document.removeEventListener("visibilitychange", look);
     };
   });
 

@@ -10,7 +10,12 @@
   } = $props();
 
   let month = $state<string | null>(null);
-  const shownMonth = $derived(month ?? date.slice(0, 7));
+  // several months begin with the one it is now, so what already stands before the day is seen too
+  const shownMonth = $derived.by(() => {
+    if (month) return month;
+    const own = date.slice(0, 7), from = today.slice(0, 7);
+    return Array.from({ length: months }, (_, i) => addMonth(from, i)).includes(own) ? from : own;
+  });
   const run = $derived(Array.from({ length: months }, (_, i) => addMonth(shownMonth, i)));
   const byDay = $derived.by(() => {
     const m = new Map<string, DayItem[]>();
@@ -30,7 +35,7 @@
   }
 </script>
 
-<div class="cal">
+<div class={["cal", months > 1 && setTime && "timed"]}>
   {#each run as mo, k (mo)}
   <div class={["top", k && "more"]}>
     {#if !k}<button onclick={() => (month = addMonth(shownMonth, -1))} aria-label="Month before">‹</button>{/if}
@@ -77,6 +82,10 @@
 
 <style>
   .cal { background: var(--panel); border-radius: var(--r14); padding: 10px 12px 12px; max-width: 460px; width: 100%; }
+  /* under several months the time would be far from the day it belongs to: it goes above them */
+  .timed { display: flex; flex-direction: column; }
+  .timed > .time { order: -2; border-top: 0; margin-top: 0; padding-top: 0; }
+  .timed > .quick { order: -1; margin-bottom: 10px; }
   .top { display: flex; align-items: center; justify-content: space-between; }
   .top b { font-size: 15px; font-weight: 600; }
   .top button { width: 44px; height: 40px; border: 0; background: none; font-size: 22px; color: var(--dim); }

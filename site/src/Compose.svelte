@@ -26,6 +26,9 @@
 
   // the calendar is folded on the phone, open where there is room
   let dating = $state(innerWidth >= 900);
+  // the calendar has a column of its own from 760 px on: there it shows the months ahead too
+  let cw = $state(0), wh = $state(innerHeight);
+  const months = $derived(cw < 760 ? 1 : wh >= 1150 ? 3 : 2);
   let clock = $state(bangkokNow());
   $effect(() => {
     const t = setInterval(() => (clock = bangkokNow()), 30000);
@@ -70,6 +73,8 @@
   const text = (k: "name" | "caption" | "place") => (e: Event) => change(slug, p.n, { [k]: (e.currentTarget as HTMLInputElement).value }, 700);
 </script>
 
+<svelte:window bind:innerHeight={wh} />
+
 <div class="page">
 <TopBar title="Post {nn(p.n)} · {p.name || 'Untitled'}" sub={`${series.title} · ${unsaved ? (pub.offline ? "not saved, the site does not answer" : "saving…") : p.state}`} back={() => go(`/albums/${slug}`)}>
   {#snippet actions()}<span class="pv"><Button small onclick={() => go(`/albums/${slug}/${p.n}/preview`)}>Preview</Button></span>{/snippet}
@@ -85,7 +90,7 @@
     {/each}
   </aside>
 
-  <div class="center">
+  <div class="center" bind:clientWidth={cw}>
   <main>
     {#if pub.error}<button class="err" onclick={() => (pub.error = "")}>{pub.error}</button>{/if}
     <nav class="nums" aria-label="Posts of the series">
@@ -110,7 +115,7 @@
     <section class="day">
       <button class="when" onclick={() => (dating = !dating)} aria-expanded={dating}><span><small>Goes out</small><b>{whenName(p)}</b></span><i>{!p.date && p.state === "draft" ? "proposed" : ""} {dating ? "▴" : "▾"}</i></button>
       {#if dating}
-        <Calendar date={p.plan} time={p.time} {items} today={clock[0]} now={clock[1]} {locked}
+        <Calendar {months} date={p.plan} time={p.time} {items} today={clock[0]} now={clock[1]} {locked}
           pick={(date, time) => change(slug, p.n, time ? { date, time } : { date })} setTime={(time) => change(slug, p.n, p.date ? { time } : { time, date: p.plan })} open={(i) => i.slug && go(`/albums/${i.slug}/${i.n}`)} />
       {/if}
       {#if p.permalink}<a class="link" href={p.permalink} target="_blank" rel="noreferrer">Open on Instagram</a>{/if}
