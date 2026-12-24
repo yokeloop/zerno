@@ -1,22 +1,28 @@
 <script lang="ts">
-  // Decide: reject, stars and pick in one row. A second press takes the decision back.
+  // Decide: reject, stars and pick in one glass bar over the picture, drawn like the other
+  // glyphs: no blocks of colour, the decision taken colours its glyph and the edge of the bar
+  // (photographer, 2026-12-24). A second press takes the decision back.
+  import { ICONS } from "../lib/icons";
   let { flag, stars, set }: { flag: -1 | 0 | 1; stars: number; set: (c: { flag?: -1 | 0 | 1; stars?: number }) => void } = $props();
 </script>
 
-<div class="dec">
-  <button class={["x", flag === -1 && "on"]} onclick={() => set({ flag: flag === -1 ? 0 : -1 })} aria-label="Reject (X)" title="Reject (X)" aria-pressed={flag === -1}>✕</button>
-  <div class="stars">
-    {#each [1, 2, 3, 4, 5] as n (n)}<button class={[n <= stars && "on"]} onclick={() => set({ stars: stars === n ? 0 : n })} aria-label="{n} stars" title="{n} (key {n})">★</button>{/each}
-  </div>
-  <button class={["p", flag === 1 && "on"]} onclick={() => set({ flag: flag === 1 ? 0 : 1 })} aria-label="Pick (P)" title="Pick (P)" aria-pressed={flag === 1}>✓</button>
+{#snippet glyph(d: string, size: number)}<svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path {d} /></svg>{/snippet}
+
+<div class={["dec glass", flag === 1 && "picked", flag === -1 && "rejected"]} role="group" aria-label="Decision">
+  <button class={["x", flag === -1 && "on"]} onclick={() => set({ flag: flag === -1 ? 0 : -1 })} aria-label="Reject (X)" title="Reject (X)" aria-pressed={flag === -1}>{@render glyph(ICONS.cross, 22)}</button>
+  {#each [1, 2, 3, 4, 5] as n (n)}<button class={["s", n <= stars && "on"]} onclick={() => set({ stars: stars === n ? 0 : n })} aria-label="{n} stars" title="{n} (key {n})">{@render glyph(ICONS.star, 20)}</button>{/each}
+  <button class={["p", flag === 1 && "on"]} onclick={() => set({ flag: flag === 1 ? 0 : 1 })} aria-label="Pick (P)" title="Pick (P)" aria-pressed={flag === 1}>{@render glyph(ICONS.tick, 22)}</button>
 </div>
 
 <style>
-  .dec { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-  .x, .p { width: 64px; height: 44px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); font-size: 18px; }
-  .x.on { background: var(--rej); border-color: var(--rej); color: #000; }
-  .p.on { background: var(--pick); border-color: var(--pick); color: #000; }
-  .stars { display: flex; }
-  .stars button { width: 36px; height: 44px; border: 0; padding: 0; background: none; color: #555; font-size: 24px; line-height: 1; }
-  .stars .on { color: var(--star); }
+  .dec { display: inline-flex; align-items: center; height: 46px; padding: 0 3px; border-radius: 23px; }
+  .picked { border-color: color-mix(in srgb, var(--pick) 70%, transparent); }
+  .rejected { border-color: color-mix(in srgb, var(--rej) 80%, transparent); }
+  button { height: 44px; border: 0; padding: 0; background: none; display: grid; place-items: center; color: #fff; touch-action: manipulation; }
+  .x, .p { width: 46px; }
+  .s { width: 30px; color: rgba(255, 255, 255, .6); }
+  .s.on { color: var(--star); } .s.on :global(path) { fill: currentColor; }
+  .x.on { color: var(--rej); } .p.on { color: var(--pick); }
+  .x.on :global(path), .p.on :global(path) { stroke-width: 3; }
+  @media (hover: hover) { button:hover { color: var(--fg); } .s:hover { color: var(--star); } .x:hover { color: var(--rej); } .p:hover { color: var(--pick); } }
 </style>

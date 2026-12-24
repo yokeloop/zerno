@@ -498,10 +498,17 @@
       <Cropper bind:crop={draft.crop} {ratio} w={shown.w} h={shown.h} onend={() => cropped()} />
     {/if}
     {#if error}<div class="err">{error}</div>{/if}
-    {#if !wide && !cropping && !clean && shown.w}
-      <button class={["cropbtn", (draft.angle !== 0 || draft.turn !== 0) && "ch"]} aria-label="Crop" style:right="calc(50% - {shown.w / 2 - 8}px)" style:bottom="calc(50% - {shown.h / 2 - 8}px)" onpointerdown={(e) => e.stopPropagation()} onpointerup={(e) => e.stopPropagation()} onclick={openCrop}>{@render glyph("crop")}</button>
+    {#if !clean && !cropping}
+      <div class="over" onpointerdown={(e) => e.stopPropagation()} onpointerup={(e) => e.stopPropagation()} role="presentation">
+        <Decide flag={frame.flag} stars={frame.stars} set={setDecision} />
+        {#if !wide}<button class={["cropbtn glass", (draft.angle !== 0 || draft.turn !== 0) && "ch"]} aria-label="Crop" onclick={openCrop}>{@render glyph("crop")}</button>{/if}
+      </div>
     {/if}
-    {#if !clean && (wide || !cropping)}<div class="note">{lookInfo && !lookInfo.file && !real ? `${lookInfo.name}: only the render from the RAF shows this filter` : status}</div>{/if}
+    {#if !clean && (wide || !cropping)}
+      {@const text = lookInfo && !lookInfo.file && !real ? `${lookInfo.name}: only the render from the RAF shows this filter` : status}
+      <!-- on the phone it says what the picture is and leaves -->
+      {#key `${frame.id} ${text}`}<div class={["note", !before && "brief"]}>{text}</div>{/key}
+    {/if}
     {#if toast}<div class="toast">{toast}</div>{/if}
   </div>
 {/snippet}
@@ -621,8 +628,7 @@
       {#if !clean}
         {#if cropping}<div class="under">{@render cropTools()}</div>{/if}
         <div class="verdict">
-          <div class="why"><b>{frame.place || "Place not set"} · {day}</b>{#if frame.note}<span title={frame.note}>{frame.note}</span>{/if}</div>
-          <Decide flag={frame.flag} stars={frame.stars} set={setDecision} />
+          <div class="why" title={frame.note}><b>{frame.place || "Place not set"} · {day}</b>{#if frame.note}<span>{frame.note}</span>{/if}</div>
           <div class="keys">P pick · X reject · 0–5 stars · ← →</div>
         </div>
         <Filmstrip {list} current={frame} go={move} h={84} />
@@ -665,7 +671,6 @@
     {/if}
     <div class="frame" onpointerdown={down} onpointermove={drift} onpointerup={lift} onpointercancel={() => (clearTimeout(hold), (before = false), (t0 = null))} role="presentation">{@render picture()}</div>
     {#if !clean && !cropping}
-      <div class="pdec"><Decide flag={frame.flag} stars={frame.stars} set={setDecision} /></div>
       {#if !folded}
         <div class={["panel", (tool === "presets" || tool === "filters") && "flush"]} in:fly={{ y: 60, duration: motion(180), easing: cubicOut }}>
           <div class="phead">
@@ -727,8 +732,12 @@
   .real { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
   .toast { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); background: rgba(30, 30, 30, .92); padding: 8px 16px; border-radius: 18px; font-size: 14px; }
   .link { background: none; border: 0; color: var(--acc); font-size: 12px; text-transform: none; letter-spacing: 0; float: right; }
-  .err, .note { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); background: rgba(0, 0, 0, .7); padding: 4px 10px; border-radius: 10px; font-size: 12px; white-space: nowrap; pointer-events: none; color: #d4d4d4; }
-  .err { color: var(--rej); top: 8px; bottom: auto; }
+  .err, .note { position: absolute; left: 50%; top: 8px; transform: translateX(-50%); background: rgba(0, 0, 0, .7); padding: 4px 10px; border-radius: 10px; font-size: 12px; white-space: nowrap; pointer-events: none; color: #d4d4d4; }
+  .err { color: var(--rej); top: 40px; }
+  .phone .brief { animation: leave .4s 1.8s forwards; }
+  @keyframes leave { to { opacity: 0; } }
+  .over { position: absolute; left: 0; right: 0; bottom: 10px; display: flex; justify-content: center; pointer-events: none; }
+  .over > :global(*) { pointer-events: auto; }
   .small { font-size: 12px; }
   .hold { background: none; border: 1px solid var(--line); border-radius: 14px; padding: 4px 12px; font-size: 13px; color: var(--dim); user-select: none; touch-action: none; }
   .hold:disabled { opacity: .4; }
@@ -748,11 +757,11 @@
   .acts { display: flex; align-items: center; gap: 4px; }
   .wide .frame { position: relative; flex: 1; margin: 4px 16px 10px; min-height: 0; }
   .clean .frame { margin: 0 !important; background: #000; }
-  .verdict { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 16px; padding: 0 16px 6px; }
-  .why { min-width: 0; font-size: 12px; color: var(--dim); display: flex; flex-direction: column; }
-  .why b { font-weight: 500; color: var(--fg); }
+  .verdict { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 0 16px 6px; }
+  .why { min-width: 0; font-size: 12px; color: var(--dim); display: flex; gap: 10px; }
+  .why b { flex: none; font-weight: 500; color: var(--fg); }
   .why span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .keys { text-align: right; font-size: 12px; color: var(--faint); }
+  .keys { flex: none; text-align: right; font-size: 12px; color: var(--faint); }
   .under { padding: 0 16px 14px; max-width: 640px; margin: 0 auto; width: 100%; }
   .sect { border-top: 1px solid var(--hair); padding: 8px 0; }
   .head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
@@ -773,7 +782,7 @@
   .count { height: 36px; padding: 0 12px; border-radius: 18px; border: 1px solid var(--line); background: none; font-size: 13px; color: var(--dim); display: inline-flex; align-items: center; gap: 7px; font-variant-numeric: tabular-nums; }
   .count.on { color: var(--acc); border-color: var(--acc); }
   .phone .frame { position: relative; flex: 1; min-height: 0; margin: 4px 0; touch-action: none; user-select: none; }
-  .cropbtn { position: absolute; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: rgba(0, 0, 0, .6); display: grid; place-items: center; touch-action: manipulation; }
+  .cropbtn { position: absolute; right: 8px; bottom: 0; width: 46px; height: 46px; padding: 0; border-radius: 50%; display: grid; place-items: center; touch-action: manipulation; }
   .cropbtn.ch { color: var(--acc); }
   /* room at the sides: the corners stay off the edges, where Android takes a swipe for Back */
   .phone.cropping .frame { margin: calc(env(safe-area-inset-top) + 14px) 22px 14px; }
@@ -783,7 +792,6 @@
   .cropend .ratio { height: 44px; border: 0; padding: 0 11px; font-size: 14px; color: var(--dim); }
   .cropend .ratio.on { color: var(--acc); }
   .yes { color: var(--acc); }
-  .pdec { padding: 4px 14px 2px; }
   /* one height for every tool, so the picture stays where it is */
   .panel { height: 268px; display: flex; flex-direction: column; border-top: 1px solid var(--hair); }
   .phead { display: flex; align-items: center; gap: 8px; height: 44px; flex: none; padding: 0 14px; }
