@@ -31,16 +31,58 @@ export function pickedFor(frames: FrameOut[]): FrameOut[] {
   return picked;
 }
 
-export function albumOf(title: string, frames: { id: number; captured: string; place: string; w: number; h: number }[], zips: Album["zips"]): Album {
-  const days: Album["days"] = [];
+/**
+ * What only a person knows of an album: its words, its chapters and its scenes, each named by
+ * the photo it begins with. ~/.local/state/zerno/moments/<album>.json, never in the repository.
+ */
+export interface Story {
+  title?: string;
+  lead?: string;
+  template?: string;
+  cover?: number;
+  chapters?: { from: number; name: string; photo?: number }[];
+  scenes?: { from: number; title: string }[];
+}
+
+export const storyPath = (slug: string): string => join(process.env.ZERNO_STATE || join(process.env.XDG_STATE_HOME || join(homedir(), ".local/state"), "zerno"), "moments", `${slug}.json`);
+
+export type Sized = { id: number; captured: string; place: string; w: number; h: number; v?: number | string };
+const GAP = 45 * 60_000;
+
+/** Without a story: a chapter for every run of days in one place, a scene after every pause of 45 minutes. */
+export function albumOf(title: string, frames: Sized[], zips: Album["zips"], story: Story = {}): Album {
+  const photoOf = (f: Sized): Photo => ({ file: nameOf(f), w: f.w, h: f.h, taken: f.captured.slice(0, 19), ...(f.v !== undefined && { v: f.v }) });
+  const byId = (id: number | undefined, what: string): Photo | undefined => {
+    if (id === undefined) return undefined;
+    const f = frames.find((x) => x.id === id);
+    if (!f) throw new Error(`#${id}, ${what}, is not in the album`);
+    return photoOf(f);
+  };
+  const order = new Map(frames.map((f, i) => [f.id, i]));
+  const at = <T extends { from: number }>(list: T[] | undefined, what: string) =>
+    list && new Map(list.map((x) => {
+      if (!order.has(x.from)) throw new Error(`#${x.from}, where ${what} begins, is not in the album`);
+      return [x.from, x] as const;
+    }));
+  const chapterAt = at(story.chapters, "a chapter"), sceneAt = at(story.scenes, "a scene");
+  const chapters: Album["chapters"] = [];
+  let before: Sized | undefined, place = "";
   for (const f of frames) {
-    const date = f.captured.slice(0, 10), place = placeOf(f.place), last = days.at(-1);
-    const photo: Photo = { file: nameOf(f), w: f.w, h: f.h, taken: f.captured.slice(0, 19) };
+    const date = f.captured.slice(0, 10), here = placeOf(f.place), c = chapterAt?.get(f.id);
+    if (!before || c || (!chapterAt && here && here !== place)) chapters.push({ name: c?.name ?? here, ...(c?.photo !== undefined && { photo: byId(c.photo, `the photo of ${c.name}`)! }), days: [] });
     // a frame whose place is not sure stays with its day
-    if (last && last.date === date && (last.place === place || !place)) last.photos.push(photo);
-    else days.push({ date, place, photos: [photo] });
+    if (here) place = here;
+    const days = chapters.at(-1)!.days;
+    const newDay = days.at(-1)?.date !== date;
+    if (newDay) days.push({ date, scenes: [] });
+    const scenes = days.at(-1)!.scenes, s = sceneAt?.get(f.id);
+    const pause = !sceneAt && !!before && Date.parse(`${f.captured.slice(0, 19)}Z`) - Date.parse(`${before.captured.slice(0, 19)}Z`) > GAP;
+    if (newDay || s || pause) scenes.push({ title: s?.title ?? "", photos: [] });
+    scenes.at(-1)!.photos.push(photoOf(f));
+    before = f;
   }
-  return { title, days, zips };
+  const cover = byId(story.cover, "the cover");
+  return { title, ...(story.lead && { lead: story.lead }), ...(story.template && { template: story.template }), ...(cover && { cover }), chapters, zips };
 }
 
 export const momentsDir = (slug: string): string => join(process.env.ZERNO_MOMENTS_CACHE || join(homedir(), ".cache/zerno/moments"), slug);
@@ -57,8 +99,10 @@ export interface MomentsDeps {
 }
 
 /** Export what is new or edited since, drop what is no longer picked, make the copies and the archives. */
-export async function buildAlbum(slug: string, title: string, frames: FrameOut[], deps: MomentsDeps, cover?: number): Promise<{ dir: string; album: Album }> {
+export async function buildAlbum(slug: string, title: string, frames: FrameOut[], deps: MomentsDeps, story: Story = {}): Promise<{ dir: string; album: Album }> {
   const dir = momentsDir(slug);
+  // a story that names a photo not picked stops here, before the long part
+  albumOf(title, frames, {}, story);
   for (const d of ["full", "m", "s"]) mkdirSync(join(dir, d), { recursive: true });
   const revs = join(dir, "revs.json");
   const had: Record<string, number> = existsSync(revs) ? JSON.parse(readFileSync(revs, "utf8")) : {};
@@ -99,15 +143,10 @@ export async function buildAlbum(slug: string, title: string, frames: FrameOut[]
   const [full, screen] = await Promise.all([zip("full", "full"), zip("screen", "m")]);
   const sized = frames.map((f) => {
     const [w, h] = execFileSync("magick", ["identify", "-ping", "-format", "%w %h", join(dir, "s", nameOf(f))], { encoding: "utf8" }).split(" ").map(Number);
-    return { ...f, w, h };
+    return { ...f, w, h, v: cat.get(f.id)!.rev };
   });
-  // the cover named now, else the one the album had while it is still in it
-  const list = join(dir, "album.json");
-  const was = existsSync(list) ? (JSON.parse(readFileSync(list, "utf8")) as Album).cover : undefined;
-  const top = cover ? frames.find((f) => f.id === cover) : frames.find((f) => nameOf(f) === was);
-  if (cover && !top) throw new Error(`#${cover} is not in the album`);
-  const album: Album = { ...albumOf(title, sized, { full, screen }), ...(top && { cover: nameOf(top) }) };
-  writeFileSync(list, JSON.stringify(album));
+  const album = albumOf(title, sized, { full, screen }, story);
+  writeFileSync(join(dir, "album.json"), JSON.stringify(album));
   return { dir, album };
 }
 

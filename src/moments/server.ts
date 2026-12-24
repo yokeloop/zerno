@@ -19,13 +19,19 @@ export interface Photo {
   h: number;
   /** local time of the shot, 2026-10-23T13:44:44 */
   taken: string;
+  /** changes with the edit, so a browser does not show its old copy */
+  v?: number | string;
 }
 export interface Album {
   title: string;
-  /** the photo over the head of the page, a file name */
-  cover?: string;
-  /** the days of the album in order */
-  days: { date: string; place: string; photos: Photo[] }[];
+  /** a line under the title */
+  lead?: string;
+  /** the layout of moments/src/templates; «days» when left out */
+  template?: string;
+  /** the photo over the head of the page */
+  cover?: Photo;
+  /** places in the order of the journey, in each its days, in each day its scenes */
+  chapters: { name: string; photo?: Photo; days: { date: string; scenes: { title: string; photos: Photo[] }[] }[] }[];
   zips: { full?: number; screen?: number };
 }
 export interface Auth {
@@ -52,13 +58,13 @@ const HEADERS = {
   "referrer-policy": "no-referrer",
   "x-content-type-options": "nosniff",
   "strict-transport-security": "max-age=31536000",
-  "content-security-policy": "default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+  "content-security-policy": "default-src 'none'; img-src 'self'; font-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
 };
 
-export function createMoments(opts: { data: string; secret: string; now?: () => number }): Server {
+export function createMoments(opts: { data: string; secret: string; page?: string; now?: () => number }): Server {
   if (!opts.secret || opts.secret.length < 32) throw new Error("the cookie key is 32 characters or more");
   const clock = opts.now ?? Date.now;
-  const page = (f: string) => readFileSync(join(HERE, "page", f));
+  const page = (f: string) => readFileSync(join(opts.page ?? join(HERE, "page"), f));
   const read = <T,>(slug: string, f: string): T | null => {
     const p = join(opts.data, slug, f);
     return SLUG.test(slug) && existsSync(p) ? (JSON.parse(readFileSync(p, "utf8")) as T) : null;
@@ -143,8 +149,13 @@ export function createMoments(opts: { data: string; secret: string; now?: () => 
     if (get && path === "/healthz") return answer(res, 200, "text/plain", "ok");
     if (get && path === "/robots.txt") return answer(res, 200, "text/plain", "User-agent: *\nDisallow: /\n");
     if (get && path === "/") return html(res, 200, "home.html");
-    const own = path.match(/^\/-\/(app\.js|app\.css|mark\.svg)$/);
-    if (get && own) return answer(res, 200, own[1].endsWith("js") ? "text/javascript; charset=utf-8" : own[1].endsWith("css") ? "text/css; charset=utf-8" : "image/svg+xml", page(own[1]), { "cache-control": "no-cache" });
+    // the built page: file names of Vite carry a hash of the content
+    const own = path.match(/^\/-\/(mark\.svg|assets\/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*\.(?:js|css|woff2))$/);
+    if (get && own) {
+      const type = { js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", svg: "image/svg+xml", woff2: "font/woff2" }[own[1].split(".").at(-1)!]!;
+      if (!existsSync(join(opts.page ?? join(HERE, "page"), own[1]))) return answer(res, 404, "text/plain", "not found");
+      return answer(res, 200, type, page(own[1]), { "cache-control": own[1] === "mark.svg" ? "no-cache" : "public, max-age=31536000, immutable" });
+    }
 
     const at = path.match(/^\/([a-z0-9-]+)(?:\/(.*))?$/);
     if (!at || !SLUG.test(at[1])) return answer(res, 404, "text/plain", "not found");
@@ -172,5 +183,5 @@ export function createMoments(opts: { data: string; secret: string; now?: () => 
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT || 8080);
-  createMoments({ data: process.env.ZERNO_MOMENTS_DATA || "./moments-data", secret: readFileSync(process.env.ZERNO_MOMENTS_SECRET || "/secret", "utf8").trim() }).listen(port, () => console.log(`moments on :${port}`));
+  createMoments({ data: process.env.ZERNO_MOMENTS_DATA || "./moments-data", page: process.env.ZERNO_MOMENTS_PAGE, secret: readFileSync(process.env.ZERNO_MOMENTS_SECRET || "/secret", "utf8").trim() }).listen(port, () => console.log(`moments on :${port}`));
 }

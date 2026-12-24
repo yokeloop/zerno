@@ -1,0 +1,10 @@
+@import "@fontsource-variable/onest";
+:root { color-scheme: dark; --fg: #ececec; --dim: #a3a3a3; --hair: #222; --line: #3a3a3a; --acc: #e8b04b; --side: 16px; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html { scrollbar-color: #3a3a3a #000; background: #000; }
+body { margin: 0; background: #000; color: var(--fg); font: 17px/1.45 "Onest Variable", system-ui, sans-serif; -webkit-font-smoothing: antialiased; -webkit-text-size-adjust: 100%; }
+h1, h2, h3, p { margin: 0; }
+h1, h2, h3 { font-weight: 500; }
+a { color: inherit; }
+button, input { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }

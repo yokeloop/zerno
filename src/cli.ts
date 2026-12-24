@@ -56,7 +56,7 @@ import { makeBases } from "./site/base.ts";
 import { cacheDir as siteCacheDir, checkRequest, findTools, listSelections as siteList, mirrorPath, pendingEdits, publishRender, allSeries, pull as sitePull, push as sitePush, pushPublished, putSeries, addPosts, replaceFrame, putTexts, readCatalog, readMirror, removeSelection as siteRemove, settlePost, siteConfig, sitePicks } from "./site/client.ts";
 import { nn, problems } from "./site/compose.ts";
 import { publishedHere, runQueue } from "./site/queue.ts";
-import { buildAlbum, momentsDir, pickedFor, readyPath, readPasswords, setPassword } from "./moments/build.ts";
+import { buildAlbum, momentsDir, pickedFor, readyPath, readPasswords, setPassword, storyPath, type Story } from "./moments/build.ts";
 import type { SitePicks } from "./series/picks.ts";
 import { takenDates } from "./series/taken.ts";
 import { daysLeft, refreshAndSave, refreshBeforeTick } from "./token.ts";
@@ -204,17 +204,18 @@ The review site (tailnet only, ZERNO_SITE_URL in ~/.config/zerno/site.env with Z
                /srv/zerno-site/app on fermi and restarts the
                container of the Dokploy stack zerno/site (deploy/site/compose.yml).
 Only the copies of the frames named leave einstein, never a raw file.`,
-  moments: `zerno moments <push|password|rm|deploy> [<album>] [<title> [<cover id>]|<password>]
+  moments: `zerno moments <push|password|rm|deploy> [<album>] [<title>|<password>]
 
 Family albums for the relatives, open to the internet at https://moments.x9b.dev/<album> behind a password:
-  push <album> [<title> [<cover id>]]  the picked frames of the selection of that name: full-size JPEG from OmaRAW (closed first),
+  push <album> [<title>]  the picked frames of the selection of that name: full-size JPEG from OmaRAW (closed first),
                two smaller copies, two archives (~/.cache/zerno/moments/<album>), copied to fermi; only after the
                photographer's word. Run again after more edits, it exports only what changed; the renders
-               \`zerno site apply\` left in full size are taken as they are, the cover stays until another is named;
+               \`zerno site apply\` left in full size are taken as they are. The words, the cover, the
+               chapters and the scenes: ~/.local/state/zerno/moments/<album>.json (Story in src/moments/build.ts);
   password <album> [<password>]  sets the password (10 characters or more) and ends every visit made with the old
                one; without a password prints the one that is set (~/.config/zerno/moments.json, mode 600);
   rm <album>   takes the album off the internet; the files on einstein stay;
-  deploy       copies the server (src/moments/server.ts, src/moments/page) to fermi and restarts its container
+  deploy       builds the page (moments/, Svelte), copies it and the server (src/moments/server.ts) to fermi and restarts its container
                (Dokploy stack zerno/moments, deploy/moments/compose.yml).
 Never a RAW file, never anything of the review site.`,
   series: `zerno series <prepare|build|keep|undo> [<run>] [--rating N]
@@ -875,7 +876,7 @@ function editRevs(ids: number[]): Map<number, { rev: number; path: string }> {
   }
 }
 
-async function cmdMoments(sub: string | undefined, slug: string | undefined, arg: string | undefined, cover?: string): Promise<boolean> {
+async function cmdMoments(sub: string | undefined, slug: string | undefined, arg: string | undefined): Promise<boolean> {
   const URL_ = "https://moments.x9b.dev";
   const host = process.env.ZERNO_SITE_SSH || "mrbzzz@100.96.179.125";
   const port = process.env.ZERNO_SITE_SSH_PORT || "49222";
@@ -891,7 +892,8 @@ async function cmdMoments(sub: string | undefined, slug: string | undefined, arg
       if (!r.ok) fail(`no selection ${slug} on the review site`);
       const sel = (await r.json()) as { summary: { title: string }; frames: import("./site/store.ts").FrameOut[] };
       const frames = pickedFor(sel.frames);
-      const { dir, album } = await buildAlbum(slug!, arg || sel.summary.title, frames, {
+      const story: Story = existsSync(storyPath(slug!)) ? JSON.parse(readFileSync(storyPath(slug!), "utf8")) : {};
+      const { dir, album } = await buildAlbum(slug!, arg || story.title || sel.summary.title, frames, {
         omaraw: () => {
           const o = openOmaraw();
           omarawPreflight(o);
@@ -900,7 +902,7 @@ async function cmdMoments(sub: string | undefined, slug: string | undefined, arg
         catalog: editRevs,
         exiftool: findTools().exiftool,
         out: (l) => console.log(l),
-      }, cover ? Number(cover) : undefined);
+      }, story);
       ssh(`mkdir -p ${home}/data/${slug}`);
       // the photos first, the list that names them after, what is no longer picked last
       const files = ["full", "m", "s", "full.zip", "screen.zip"].map((f) => join(dir, f));
@@ -930,8 +932,10 @@ async function cmdMoments(sub: string | undefined, slug: string | undefined, arg
     }
     case "deploy": {
       const here = dirname(fileURLToPath(import.meta.url));
-      ssh(`mkdir -p ${home}/app ${home}/data`);
-      rsync("--delete", join(here, "moments/server.ts"), join(here, "moments/page"), `${host}:${home}/app/`);
+      execFileSync("pnpm", ["moments:build"], { cwd: join(here, ".."), stdio: "inherit" });
+      ssh(`mkdir -p ${home}/app/page ${home}/data`);
+      rsync(join(here, "moments/server.ts"), `${host}:${home}/app/`);
+      rsync("--delete", `${join(here, "../moments/dist")}/`, `${host}:${home}/app/page/`);
       ssh(`c=$(docker ps -aq --filter name=zerno-moments); [ -z "$c" ] || docker restart $c >/dev/null`);
       console.log("moments: code copied to fermi");
       return true;
@@ -1026,7 +1030,7 @@ async function main(): Promise<void> {
       ok = await cmdPublish(needPost(ref, cmd), values["dry-run"]);
       break;
     case "schedule":
-      ok = await cmdSchedule(needPost(ref, cmd), positionals[1], positionals[2], positionals[3]);
+      ok = await cmdSchedule(needPost(ref, cmd), positionals[1], positionals[2]);
       break;
     case "unschedule":
       ok = await cmdUnschedule(needPost(ref, cmd));
@@ -1053,7 +1057,7 @@ async function main(): Promise<void> {
       ok = await cmdSeries(positionals[0], positionals[1], values.rating);
       break;
     case "moments":
-      ok = await cmdMoments(positionals[0], positionals[1], positionals[2], positionals[3]);
+      ok = await cmdMoments(positionals[0], positionals[1], positionals[2]);
       break;
     case "site":
       ok = await cmdSite(positionals[0], positionals[1], positionals.slice(2));
