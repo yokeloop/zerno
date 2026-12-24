@@ -2,7 +2,8 @@
   // The frame's one screen: the photographer's edit drawn in WebGL over OmaRAW's base copy,
   // the decision (reject, stars, pick) and the way to the next frame, all in one place.
   // Phone: the picture, the decisions, one tool at a time over the tabs; the film strip comes
-  // and goes with its button. Desktop: presets and history on the left, the picture with the
+  // and goes with its button. The crop is a mode of its own over any tool: the button on the
+  // picture or a swipe down opens it and everything else leaves (photographer, 2026-12-24). Desktop: presets and history on the left, the picture with the
   // strip under it, histogram and tools on the right.
   // Every finished gesture is a step: it goes to the site at once and the agent renders the
   // frame from the RAF when asked to. Until something is touched the render itself is shown.
@@ -40,6 +41,7 @@
   // the crop is 4:5 upright unless the photographer chose another (2026-12-21) or the
   // selection keeps the camera's format, as a family album does (2026-12-24)
   const FOUR_FIVE = 4 / 5;
+  const RATIOS = [["Original", null], ["Free", null], ["4:5", 4 / 5], ["1:1", 1], ["5:4", 5 / 4], ["3:2", 3 / 2], ["2:3", 2 / 3], ["16:9", 16 / 9]] as const;
 
   /** The largest rectangle of a pixel ratio inside the turned frame, centred. */
   function centred(q: number, turn: number): Edit["crop"] {
@@ -50,16 +52,26 @@
     const l = (1 - w) / 2, t = (1 - h) / 2;
     return w >= 0.9995 && h >= 0.9995 ? null : { l: +l.toFixed(4), t: +t.toFixed(4), r: +(l + w).toFixed(4), b: +(t + h).toFixed(4) };
   }
+  /** The ratio of the crop when it is one of the buttons: a corner then keeps it. */
+  function ratioOf(e: Edit): number | null {
+    if (!e.crop) return null;
+    const [W, H] = e.turn % 2 ? [frame.h, frame.w] : [frame.w, frame.h];
+    const q = ((e.crop.r - e.crop.l) * W) / ((e.crop.b - e.crop.t) * H);
+    return RATIOS.find(([, x]) => x && Math.abs(q / x - 1) < 0.006)?.[1] ?? null;
+  }
   const start0 = (): Edit["crop"] => (original ? null : centred(FOUR_FIVE, 0));
   const first = (): Edit => ({ ...normalize($state.snapshot(frame.edit) as Edit | null), ...(frame.edit === null ? { crop: start0() } : {}) });
 
   let draft = $state<Edit>(untrack(first));
   let committed: Edit = untrack(() => normalize($state.snapshot(frame.edit) as Edit | null));
-  let ratio = $state<number | null>(untrack(() => (frame.edit === null && !original ? FOUR_FIVE : null)));
+  let ratio = $state<number | null>(untrack(() => ratioOf(draft)));
   let touched = $state(false);
 
-  type Tool = "light" | "curve" | "color" | "mixer" | "effects" | "calib" | "crop" | "filters" | "presets" | "history";
+  type Tool = "light" | "curve" | "color" | "mixer" | "effects" | "calib" | "filters" | "presets" | "history";
   let wide = $state(innerWidth >= 900);
+  let cropping = $state(false);
+  // the geometry the crop was opened with, for the cross on the phone
+  let kept: Edit | null = null;
   let tool = $state<Tool>("light");
   let hue = $state<Color>("red");
   let before = $state(false);
@@ -93,7 +105,7 @@
   function load() {
     draft = first();
     committed = normalize($state.snapshot(frame.edit) as Edit | null);
-    ratio = frame.edit === null ? FOUR_FIVE : null;
+    ratio = ratioOf(draft);
     touched = false;
     before = false;
     undo = [];
@@ -123,7 +135,7 @@
   const k = $derived(list.findIndex((f) => f.id === frame.id));
   const rendered = $derived(frame.rv !== null && frame.edit_state === "applied");
   // nothing touched yet: the render from the RAF itself, not the page's drawing of it
-  const real = $derived(rendered && !touched && !before && tool !== "crop" && !Object.values(off).some(Boolean));
+  const real = $derived(rendered && !touched && !before && !cropping && !Object.values(off).some(Boolean));
 
   function say(t: string) {
     toast = t;
@@ -168,23 +180,32 @@
         return;
       }
       if (e.altKey) return;
-      if (c === "escape") clean ? (clean = false) : close();
+      if (cropping && (c === "escape" || c === "enter")) (e.preventDefault(), endCrop(c === "enter" || wide));
+      else if (cropping && !wide) return;
+      else if (c === "escape") clean ? (clean = false) : close();
       else if (c === "\\") before = true;
       else if (c === "arrowright" && !range) step(1);
       else if (c === "arrowleft" && !range) step(-1);
       else if (c === " ") (e.preventDefault(), step(1));
       else if (c === "f") clean = !clean;
-      else if (c === "r") tool = tool === "crop" ? "light" : "crop";
+      else if (c === "r") cropping ? endCrop(true) : openCrop();
       else if (c === "p") setDecision({ flag: 1 });
       else if (c === "x") setDecision({ flag: -1 });
       else if (c === "u") setDecision({ flag: 0 });
       else if (/^[0-5]$/.test(c)) setDecision({ stars: Number(c) });
     };
     const keyup = (e: KeyboardEvent) => e.key === "\\" && (before = false);
+    // Back on the phone ends the crop, not the frame, and keeps what was done: undo has the rest
+    const back = () => {
+      if (cropping && !wide) finishCrop(ending);
+      ending = true;
+    };
+    addEventListener("popstate", back);
     addEventListener("resize", resize);
     addEventListener("keydown", key);
     addEventListener("keyup", keyup);
     return () => {
+      removeEventListener("popstate", back);
       removeEventListener("resize", resize);
       removeEventListener("keydown", key);
       removeEventListener("keyup", keyup);
@@ -392,12 +413,11 @@
   const PHONE_TOOLS: { key: Tool; label: string; icon: string }[] = [
     { key: "presets", label: "Presets", icon: "presets" }, { key: "filters", label: "Filters", icon: "film" },
     { key: "light", label: "Light", icon: "exposure" }, { key: "color", label: "Color", icon: "temp" }, { key: "effects", label: "Effects", icon: "vignette" },
-    { key: "crop", label: "Crop", icon: "crop" },
   ];
   const PARENT: Partial<Record<Tool, Tool>> = { curve: "light", mixer: "color", calib: "color", history: "light" };
   const home = $derived(PARENT[tool] ?? tool);
-  const TITLE: Record<Tool, string> = { ...(PANEL as any), presets: "Presets", filters: "Filters", crop: "Crop", history: "History" };
-  const touchedIn = (k: Tool) => (k === "crop" ? draft.angle !== 0 || draft.turn !== 0 : k === "presets" ? false : k === "filters" ? changedIn("filter") : changedIn(k) || (k === "light" && changedIn("curve")) || (k === "color" && (changedIn("mixer") || changedIn("calib"))));
+  const TITLE: Record<Tool, string> = { ...(PANEL as any), presets: "Presets", filters: "Filters", history: "History" };
+  const touchedIn = (k: Tool) => (k === "presets" ? false : k === "filters" ? changedIn("filter") : changedIn(k) || (k === "light" && changedIn("curve")) || (k === "color" && (changedIn("mixer") || changedIn("calib"))));
   function pickTool(k: Tool) {
     if (home === k && tool === k) folded = !folded;
     else ((tool = k), (folded = false));
@@ -406,26 +426,48 @@
     open[s] = !open[s];
     localStorage.setItem(PANELS, JSON.stringify(open));
   }
-  const RATIOS = [["Original", null], ["Free", null], ["4:5", 4 / 5], ["1:1", 1], ["5:4", 5 / 4], ["3:2", 3 / 2], ["2:3", 2 / 3], ["16:9", 16 / 9]] as const;
+  let ending = true;
+  function openCrop() {
+    if (cropping) return;
+    kept = $state.snapshot(draft) as Edit;
+    ratio = ratioOf(draft);
+    before = clean = strip = false;
+    cropping = true;
+    if (!wide) window.history.pushState(null, "", location.href);
+  }
+  function finishCrop(keep: boolean) {
+    cropping = false;
+    if (keep) commit();
+    else if (kept) draft = { ...draft, crop: kept.crop, angle: kept.angle, turn: kept.turn };
+    kept = null;
+  }
+  function endCrop(keep: boolean) {
+    if (wide) return finishCrop(keep);
+    ending = keep;
+    window.history.back();
+  }
+  /** On the desktop every move of the crop is a step at once; on the phone the tick makes one of them all. */
+  const cropped = (label?: string) => wide && commit(label);
+
   function pickRatio(name: string, q: number | null) {
     ratio = q;
     if (name === "Original") draft.crop = null;
     if (q) draft.crop = centred(q, draft.turn);
-    commit(`Crop ${name}`);
+    cropped(`Crop ${name}`);
   }
   function turn(d: 1 | 3) {
     draft.turn = (draft.turn + d) % 4;
     if (ratio) draft.crop = centred(ratio, draft.turn);
     else draft.crop = null;
-    commit(d === 1 ? "Rotate right" : "Rotate left");
+    cropped(d === 1 ? "Rotate right" : "Rotate left");
   }
 
-  // the hand on the picture: sideways to the next frame, down to the grid, a tap hides
+  // the hand on the picture: sideways to the next frame, down to the crop, a tap hides
   // everything but the frame, a held finger shows it before the edit
   let t0: { x: number; y: number } | null = null;
   let hold: ReturnType<typeof setTimeout> | undefined;
   function down(e: PointerEvent) {
-    if (tool === "crop" || (e.pointerType === "mouse" && wide)) return;
+    if (cropping || (e.pointerType === "mouse" && wide)) return;
     t0 = { x: e.clientX, y: e.clientY };
     hold = setTimeout(() => (before = true), 350);
   }
@@ -439,7 +481,7 @@
     t0 = null;
     if (before) return void (before = false);
     if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) step(dx < 0 ? 1 : -1);
-    else if (dy > 90) close();
+    else if (dy > 90) openCrop();
     else if (Math.hypot(dx, dy) < 10) clean = !clean;
   }
   const day = $derived(new Date(frame.captured.slice(0, 10)).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }));
@@ -450,33 +492,39 @@
 
 {#snippet picture()}
   <div class="pic">
-    <Stage {frame} edit={view} crop={tool !== "crop"} {before} bind:shown onhistogram={(h) => (hist = h)} onerror={(m) => (error = m)} />
+    <Stage {frame} edit={view} crop={!cropping} {before} bind:shown onhistogram={(h) => (hist = h)} onerror={(m) => (error = m)} />
     {#if real}<img class="real" src="/img/{frame.id}-r-{frame.rv}.jpg" alt="" draggable="false" />{/if}
-    {#if tool === "crop" && !before && shown.w}
-      <Cropper bind:crop={draft.crop} {ratio} w={shown.w} h={shown.h} onend={() => commit()} />
+    {#if cropping && !before && shown.w}
+      <Cropper bind:crop={draft.crop} {ratio} w={shown.w} h={shown.h} onend={() => cropped()} />
     {/if}
     {#if error}<div class="err">{error}</div>{/if}
-    {#if !clean}<div class="note">{lookInfo && !lookInfo.file && !real ? `${lookInfo.name}: only the render from the RAF shows this filter` : status}</div>{/if}
+    {#if !wide && !cropping && !clean && shown.w}
+      <button class={["cropbtn", (draft.angle !== 0 || draft.turn !== 0) && "ch"]} aria-label="Crop" style:right="calc(50% - {shown.w / 2 - 8}px)" style:bottom="calc(50% - {shown.h / 2 - 8}px)" onpointerdown={(e) => e.stopPropagation()} onpointerup={(e) => e.stopPropagation()} onclick={openCrop}>{@render glyph("crop")}</button>
+    {/if}
+    {#if !clean && (wide || !cropping)}<div class="note">{lookInfo && !lookInfo.file && !real ? `${lookInfo.name}: only the render from the RAF shows this filter` : status}</div>{/if}
     {#if toast}<div class="toast">{toast}</div>{/if}
   </div>
 {/snippet}
 
-{#snippet cropTools()}
-  <div class="crop-tools">
-    <div class="ratios">
-      {#each RATIOS as [name, q] (name)}
-        <button class={["ratio", (q === null ? ratio === null && (name === "Original") === (draft.crop === null) : ratio === q) && "on"]} onclick={() => pickRatio(name, q)}>{name}</button>
-      {/each}
-    </div>
-    <div class="turns">
-      <IconButton label="Turn left" onclick={() => turn(3)}>↺</IconButton>
-      <div class="level">
-        <RulerSlider value={draft.angle} min={-15} max={15} step={0.1} show={(v) => `${v > 0 ? "+" : ""}${v.toFixed(1)}°`} input={(v) => (draft.angle = v)} commit={(v) => ((draft.angle = v), commit())} />
-      </div>
-      <IconButton label="Turn right" onclick={() => turn(1)}>↻</IconButton>
-    </div>
+{#snippet ratios()}
+  <div class="ratios">
+    {#each RATIOS as [name, q] (name)}
+      <button class={["ratio", (q === null ? ratio === null && (name === "Original") === (draft.crop === null) : ratio === q) && "on"]} onclick={() => pickRatio(name, q)}>{name}</button>
+    {/each}
   </div>
 {/snippet}
+
+{#snippet turns()}
+  <div class="turns">
+    <IconButton label="Turn left" size={44} onclick={() => turn(3)}>{@render glyph("turnl")}</IconButton>
+    <div class="level">
+      <RulerSlider value={draft.angle} min={-15} max={15} step={0.1} compact={!wide} show={(v) => `${v > 0 ? "+" : ""}${v.toFixed(1)}°`} input={(v) => (draft.angle = v)} commit={(v) => ((draft.angle = v), cropped())} />
+    </div>
+    <IconButton label="Turn right" size={44} onclick={() => turn(1)}>{@render glyph("turnr")}</IconButton>
+  </div>
+{/snippet}
+
+{#snippet cropTools()}<div class="crop-tools">{@render ratios()}{@render turns()}</div>{/snippet}
 
 {#snippet amount()}
   {#if draft.look}
@@ -544,7 +592,7 @@
   {/each}
 {/snippet}
 
-<div class={["ed", wide ? "wide" : "phone", clean && "clean"]} in:fade={{ duration: motion(180) }}>
+<div class={["ed", wide ? "wide" : "phone", clean && "clean", cropping && "cropping"]} in:fade={{ duration: motion(180) }}>
   {#if wide}
     {#if !clean}
       <aside class="left">
@@ -562,7 +610,7 @@
           <div class="acts">
             <IconButton label="Undo (Ctrl+Z)" onclick={doUndo} dim={!undo.length}>{@render glyph("undo")}</IconButton>
             <IconButton label="Redo (Ctrl+Shift+Z)" onclick={doRedo} dim={!redo.length}>{@render glyph("redo")}</IconButton>
-            <IconButton label="Crop (R)" on={tool === "crop"} onclick={() => (tool = tool === "crop" ? "light" : "crop")}>{@render glyph("crop")}</IconButton>
+            <IconButton label="Crop (R)" on={cropping} onclick={() => (cropping ? endCrop(true) : openCrop())}>{@render glyph("crop")}</IconButton>
             <button class="hold" onpointerdown={() => (before = true)} onpointerup={() => (before = false)} onpointerleave={() => (before = false)}>Before \</button>
             <button class="hold" disabled={!versions.length} onclick={() => (reviewing = true)}>Versions</button>
             <button class="hold" onclick={() => (clean = true)} title="Only the frame">Full F</button>
@@ -571,7 +619,7 @@
       {/if}
       <div class="frame" role="presentation">{@render picture()}</div>
       {#if !clean}
-        {#if tool === "crop"}<div class="under">{@render cropTools()}</div>{/if}
+        {#if cropping}<div class="under">{@render cropTools()}</div>{/if}
         <div class="verdict">
           <div class="why"><b>{frame.place || "Place not set"} · {day}</b>{#if frame.note}<span title={frame.note}>{frame.note}</span>{/if}</div>
           <Decide flag={frame.flag} stars={frame.stars} set={setDecision} />
@@ -602,7 +650,7 @@
       </aside>
     {/if}
   {:else}
-    {#if !clean}
+    {#if !clean && !cropping}
       <div class="ptop">
         <button class="ic" onclick={close} aria-label="Back to the grid">{@render glyph("back")}</button>
         <button class={["count", strip && "on"]} onclick={() => (strip = !strip)} aria-expanded={strip} aria-label="Frames of the selection">{@render glyph("film")}{k + 1} / {list.length}</button>
@@ -616,7 +664,7 @@
       {#if strip}<div in:fly={{ y: -20, duration: motion(160) }}><Filmstrip {list} current={frame} go={(f) => ((strip = false), move(f))} h={76} /></div>{/if}
     {/if}
     <div class="frame" onpointerdown={down} onpointermove={drift} onpointerup={lift} onpointercancel={() => (clearTimeout(hold), (before = false), (t0 = null))} role="presentation">{@render picture()}</div>
-    {#if !clean}
+    {#if !clean && !cropping}
       <div class="pdec"><Decide flag={frame.flag} stars={frame.stars} set={setDecision} /></div>
       {#if !folded}
         <div class={["panel", (tool === "presets" || tool === "filters") && "flush"]} in:fly={{ y: 60, duration: motion(180), easing: cubicOut }}>
@@ -640,7 +688,6 @@
             {:else if tool === "curve"}<CurveEditor curve={draft.curve} {hist} height={160} input={setCurve} commit={() => commit()} />
             {:else if tool === "mixer"}{@render mixerTool()}
             {:else if tool === "calib"}{@render calibTool()}
-            {:else if tool === "crop"}{@render cropTools()}
             {:else if tool === "filters"}{@render films()}
             {:else if tool === "presets"}{@render presetList()}
             {:else}{@render historyList()}{/if}
@@ -652,6 +699,15 @@
           <button class={[home === t.key && !folded && "on"]} onclick={() => pickTool(t.key)} aria-expanded={home === t.key && !folded}>{@render glyph(t.icon)}{t.label}{#if touchedIn(t.key)}<i></i>{/if}</button>
         {/each}
       </nav>
+    {:else if cropping}
+      <div class="pcrop" in:fly={{ y: 40, duration: motion(160), easing: cubicOut }}>
+        {@render turns()}
+        <div class="cropend">
+          <button class="ic" aria-label="Cancel the crop" onclick={() => endCrop(false)}>{@render glyph("cross")}</button>
+          {@render ratios()}
+          <button class="ic yes" aria-label="Keep the crop" onclick={() => endCrop(true)}>{@render glyph("tick")}</button>
+        </div>
+      </div>
     {/if}
   {/if}
 </div>
@@ -717,6 +773,16 @@
   .count { height: 36px; padding: 0 12px; border-radius: 18px; border: 1px solid var(--line); background: none; font-size: 13px; color: var(--dim); display: inline-flex; align-items: center; gap: 7px; font-variant-numeric: tabular-nums; }
   .count.on { color: var(--acc); border-color: var(--acc); }
   .phone .frame { position: relative; flex: 1; min-height: 0; margin: 4px 0; touch-action: none; user-select: none; }
+  .cropbtn { position: absolute; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: rgba(0, 0, 0, .6); display: grid; place-items: center; touch-action: manipulation; }
+  .cropbtn.ch { color: var(--acc); }
+  /* room at the sides: the corners stay off the edges, where Android takes a swipe for Back */
+  .phone.cropping .frame { margin: calc(env(safe-area-inset-top) + 14px) 22px 14px; }
+  .pcrop { padding: 0 6px calc(env(safe-area-inset-bottom) + 4px); }
+  .cropend { display: flex; align-items: center; gap: 4px; }
+  .cropend .ratios { flex: 1; min-width: 0; gap: 0; }
+  .cropend .ratio { height: 44px; border: 0; padding: 0 11px; font-size: 14px; color: var(--dim); }
+  .cropend .ratio.on { color: var(--acc); }
+  .yes { color: var(--acc); }
   .pdec { padding: 4px 14px 2px; }
   /* one height for every tool, so the picture stays where it is */
   .panel { height: 268px; display: flex; flex-direction: column; border-top: 1px solid var(--hair); }
@@ -729,7 +795,7 @@
   .pbody { flex: 1; min-height: 0; overflow: hidden auto; padding: 0 14px 6px; scrollbar-width: none; }
   .pbody::-webkit-scrollbar { display: none; }
   .flush .pbody { padding: 0; display: flex; flex-direction: column; overflow: hidden; }
-  .ptabs { display: grid; grid-template-columns: repeat(6, 1fr); border-top: 1px solid var(--hair); padding: 0 4px calc(env(safe-area-inset-bottom) + 4px); }
+  .ptabs { display: grid; grid-template-columns: repeat(5, 1fr); border-top: 1px solid var(--hair); padding: 0 4px calc(env(safe-area-inset-bottom) + 4px); }
   .ptabs button { position: relative; background: none; border: 0; height: 56px; padding: 0; font-size: 11px; font-weight: 500; color: var(--dim); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; touch-action: manipulation; }
   .ptabs button.on { color: var(--fg); box-shadow: inset 0 2px 0 var(--acc); }
   .ptabs i { position: absolute; left: calc(50% + 13px); top: 9px; width: 6px; height: 6px; border-radius: 50%; background: var(--acc); }

@@ -1,11 +1,12 @@
 <script lang="ts">
   // RulerSlider: the phone's slider. A ruler under the thumb that moves with the finger;
   // the value sits above the centre mark. A tap on the value resets it. `input` follows
-  // the finger, `commit` is called once when the finger lifts.
-  let { label = "", value, min, max, step, show, input, commit }: {
+  // the finger, `commit` is called once when the finger lifts. `compact` puts the value inside
+  // the ruler, one row in all.
+  let { label = "", value, min, max, step, show, input, commit, compact = false }: {
     label?: string;
     value: number; min: number; max: number; step: number;
-    show: (v: number) => string; input: (v: number) => void; commit: (v: number) => void;
+    show: (v: number) => string; input: (v: number) => void; commit: (v: number) => void; compact?: boolean;
   } = $props();
 
   let w = $state(0);
@@ -39,7 +40,7 @@
   }
 </script>
 
-<div class="rs">
+<div class={["rs", compact && "compact"]}>
   <button class="v" onclick={() => commit(0)} title="Tap to reset">{#if label}<span>{label}</span>{/if}<b class={[value !== 0 && "set"]}>{show(value)}</b></button>
   <div class="ruler" bind:clientWidth={w} onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up} role="slider" aria-valuenow={value} aria-valuemin={min} aria-valuemax={max} tabindex="0">
     <div class="strip" style:width="{span}px" style:transform="translateX({w / 2 - offset}px)">
@@ -64,4 +65,10 @@
   .t.major { height: 16px; top: 9px; background: var(--dim); }
   .t.zero { background: var(--fg); height: 20px; top: 7px; }
   .mark { position: absolute; left: 50%; top: 2px; bottom: 2px; width: 2px; margin-left: -1px; background: var(--acc); border-radius: 1px; }
+  .compact { position: relative; }
+  .compact .v { position: absolute; z-index: 1; top: 0; padding: 0 10px; }
+  .compact .v b { font-size: 13px; line-height: 20px; }
+  .compact .ruler { height: 48px; }
+  .compact .strip { top: 14px; }
+  .compact .mark { top: 21px; }
 </style>

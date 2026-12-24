@@ -78,14 +78,20 @@
     background-image: linear-gradient(to right, rgba(255,255,255,.35) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,.35) 1px, transparent 1px);
     background-size: 33.333% 33.333%; background-position: -1px -1px; }
   .thirds.on { opacity: 1; }
-  .hd { position: absolute; width: 30px; height: 30px; touch-action: none; }
-  .hd::after { content: ""; position: absolute; background: #fff; }
-  .hd.nw { left: -12px; top: -12px; cursor: nwse-resize; } .hd.nw::after { left: 10px; top: 10px; width: 14px; height: 3px; box-shadow: 0 0 0 #fff; }
-  .hd.ne { right: -12px; top: -12px; cursor: nesw-resize; } .hd.ne::after { right: 10px; top: 10px; width: 14px; height: 3px; }
-  .hd.se { right: -12px; bottom: -12px; cursor: nwse-resize; } .hd.se::after { right: 10px; bottom: 10px; width: 14px; height: 3px; }
-  .hd.sw { left: -12px; bottom: -12px; cursor: nesw-resize; } .hd.sw::after { left: 10px; bottom: 10px; width: 14px; height: 3px; }
-  .hd.n { left: calc(50% - 15px); top: -15px; cursor: ns-resize; } .hd.n::after { left: 8px; top: 13px; width: 14px; height: 3px; }
-  .hd.s { left: calc(50% - 15px); bottom: -15px; cursor: ns-resize; } .hd.s::after { left: 8px; bottom: 13px; width: 14px; height: 3px; }
-  .hd.e { top: calc(50% - 15px); right: -15px; cursor: ew-resize; } .hd.e::after { top: 8px; right: 13px; width: 3px; height: 14px; }
-  .hd.w { top: calc(50% - 15px); left: -15px; cursor: ew-resize; } .hd.w::after { top: 8px; left: 13px; width: 3px; height: 14px; }
+  /* the mark stands on the line, the finger's room reaches --o around it: 30 px for a mouse, 44 for a finger */
+  .hd { --o: 12px; position: absolute; width: calc(var(--o) * 2 + 6px); height: calc(var(--o) * 2 + 6px); touch-action: none; }
+  @media (pointer: coarse) { .hd { --o: 19px; } }
+  .hd::after, .hd::before { position: absolute; background: #fff; }
+  .hd::after { content: ""; }
+  .hd:is(.nw, .ne, .se, .sw)::after { width: 16px; height: 3px; }
+  .hd:is(.nw, .ne, .se, .sw)::before { content: ""; width: 3px; height: 16px; }
+  .nw, .sw { left: calc(var(--o) * -1); } .ne, .se { right: calc(var(--o) * -1); }
+  .nw, .ne { top: calc(var(--o) * -1); } .sw, .se { bottom: calc(var(--o) * -1); }
+  :is(.nw, .sw)::after, :is(.nw, .sw)::before { left: calc(var(--o) - 2px); } :is(.ne, .se)::after, :is(.ne, .se)::before { right: calc(var(--o) - 2px); }
+  :is(.nw, .ne)::after, :is(.nw, .ne)::before { top: calc(var(--o) - 2px); } :is(.sw, .se)::after, :is(.sw, .se)::before { bottom: calc(var(--o) - 2px); }
+  .nw, .se { cursor: nwse-resize; } .ne, .sw { cursor: nesw-resize; }
+  .n, .s { left: calc(50% - var(--o) - 3px); cursor: ns-resize; } .e, .w { top: calc(50% - var(--o) - 3px); cursor: ew-resize; }
+  .n { top: calc(var(--o) * -1 - 3px); } .s { bottom: calc(var(--o) * -1 - 3px); } .e { right: calc(var(--o) * -1 - 3px); } .w { left: calc(var(--o) * -1 - 3px); }
+  :is(.n, .s)::after { left: calc(50% - 8px); width: 16px; height: 3px; } :is(.e, .w)::after { top: calc(50% - 8px); width: 3px; height: 16px; }
+  .n::after { top: calc(var(--o) + 1px); } .s::after { bottom: calc(var(--o) + 1px); } .e::after { right: calc(var(--o) + 1px); } .w::after { left: calc(var(--o) + 1px); }
 </style>

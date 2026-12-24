@@ -19,7 +19,7 @@ export const SCREENS = {
   PCalib: ["Phone · Calibration, inside Color", "/s/{sel}?f={frame}", 390, 844, async (p) => (await p.click('.ptabs button:has-text("Color")'), await p.click('.phead button:has-text("Calibration")'))],
   PIcons: ["Phone · The panel put away", "/s/{sel}?f={frame}", 390, 844, async (p) => p.click('.ptabs button:has-text("Light")')],
   Filters: ["Phone · Filters", "/s/{sel}?f={frame}", 390, 844, async (p) => (await p.click('.ptabs button:has-text("Filters")'), await p.waitForTimeout(3500))],
-  Crop: ["Phone · Crop", "/s/{sel}?f={frame}", 390, 844, async (p) => p.click('.ptabs button:has-text("Crop")')],
+  Crop: ["Phone · Crop", "/s/{sel}?f={frame}", 390, 844, async (p) => (await p.click(".cropbtn"), await p.waitForTimeout(600))],
   Presets: ["Phone · Presets", "/s/{sel}?f={frame}", 390, 844, async (p) => (await p.click('.ptabs button:has-text("Presets")'), await p.waitForTimeout(3500))],
   DeskEdit: ["Desktop · Frame: decide and edit", "/s/{sel}?f={frame}", 1440, 900, async (p) => p.waitForTimeout(3000)],
   DeskFilters: ["Desktop · Frame, the filters", "/s/{sel}?f={frame}", 1440, 900, async (p) => (await p.click('.right .seg button:has-text("Filters")'), await p.waitForTimeout(4000))],
