@@ -56,6 +56,7 @@ import { applyEdits, LOOKS_DIR, lookPaths, readStarts, startsPath, writeStarts }
 import { makeBases } from "./site/base.ts";
 import { bangkokDay, putPage, removePage, cacheDir as siteCacheDir, checkRequest, findTools, listSelections as siteList, mirrorPath, pageUrl, pendingEdits, publishRender, allSeries, pull as sitePull, push as sitePush, pushPublished, putSeries, addPosts, replaceFrame, putTexts, readCatalog, readMirror, removeSelection as siteRemove, settlePost, siteConfig, sitePicks } from "./site/client.ts";
 import { nn, problems } from "./site/compose.ts";
+import type { ThreadPost } from "./site/threads.ts";
 import { publishedHere, runQueue } from "./site/queue.ts";
 import { albumOfFolders, albumOfSeries, card as openCard, homeOf, makeCopies, openDir, openStoryPath, writeJson, type Copy, type OpenAlbum, type OpenStory } from "./moments/open.ts";
 import { photoKey, photoWordsPath, pinPlanPath, planPins, townOf, type PhotoWords, type PinPlan } from "./moments/pins.ts";
@@ -87,6 +88,7 @@ const HELP: Record<string, string> = {
   zerno series <prepare|build|keep|undo> [<run>]  post series from the frames picked in OmaRAW
   zerno site <push|pull|apply|series|add|replace|texts|queue|list|rm|deploy> [<file>|<slug>|<id>…]  the review site on fermi: selections out, decisions and edits back
   zerno open push                                 the photographer's own page: every open series whole
+  zerno threads <draft|list|deploy> [<file>]       the queue of Threads and its publisher on dirac
   zerno moments <push|password|rm|deploy> [<album>] [<title>|<password>]  family albums on moments.x9b.dev, behind a password
 
 <post> — a folder path, NNN or NNN-slug. Details: zerno <command> --help
@@ -205,7 +207,7 @@ The review site (ZERNO_SITE_URL, ZERNO_SITE_PAGE and ZERNO_SITE_TOKEN in ~/.conf
                hears what was published;
   list         the selections on the site with their counts;
   rm <slug>    takes a selection off the site; the decisions and the copies stay;
-  deploy       builds the page (pnpm site:build), copies src/site/{server.ts,store.ts,edit.ts,compose.ts} and site/dist to
+  deploy       builds the page (pnpm site:build), copies src/site/{server,auth,store,edit,compose,threads}.ts and site/dist to
                /srv/zerno-site/app on fermi and restarts the
                container of the Dokploy stack zerno/site (deploy/site/compose.yml).
 Only the copies of the frames named leave einstein, never a raw file.`,
@@ -215,6 +217,14 @@ Builds the photographer's own page (https://helios-m42.x9b.dev) from the series 
 ~/.local/state/zerno/open.json and copies it to fermi: the picked frames of each series and those of
 its posts, 1600 px, without EXIF. What is no longer named there leaves the page. Run it again after
 \`site queue\` told the site that a post is out. The code goes out with \`zerno moments deploy\`.`,
+  threads: `zerno threads draft <file>|list|deploy
+
+The queue of Threads on the review site (Queue, tab Threads): up to 20 photos of the open page a post, at 13:00
+and 16:20 in Asia/Bangkok. Approve on the site is the photographer's word; the agent never calls it.
+  draft <file>  [{name, text, topic, photos: [{key: "<series>/<photo>", file, alt}]}], all in English: takes the place
+                of the earlier drafts, what is approved or out stays
+  list          every post with its state, its time, its link and its numbers
+  deploy        copies src/threads/tick.ts and its timer to dirac; the keys there: ~/.config/photo-post/threads.env`,
   moments: `zerno moments <push|password|rm|deploy> [<album>] [<title>|<password>]
 
 Family albums for the relatives, open to the internet at https://moments.x9b.dev/<album> behind a password:
@@ -857,12 +867,12 @@ async function cmdSite(sub: string | undefined, arg: string | undefined, rest: s
       return ok;
     }
     case "deploy": {
-      // the server is five files and node itself: copy them to fermi and restart the container
+      // the server is six files and node itself: copy them to fermi and restart the container
       const host = process.env.ZERNO_SITE_SSH || "mrbzzz@100.96.179.125";
       const port = process.env.ZERNO_SITE_SSH_PORT || "49222";
       const here = dirname(fileURLToPath(import.meta.url));
       execFileSync("pnpm", ["site:build"], { stdio: ["ignore", "ignore", "inherit"], cwd: join(here, "..") });
-      const files = ["server.ts", "auth.ts", "store.ts", "edit.ts", "compose.ts"].map((f) => join(here, "site", f));
+      const files = ["server.ts", "auth.ts", "store.ts", "edit.ts", "compose.ts", "threads.ts"].map((f) => join(here, "site", f));
       execFileSync("rsync", ["-a", "-e", `ssh -p ${port}`, ...files, `${host}:/srv/zerno-site/app/`], { stdio: "inherit" });
       execFileSync("rsync", ["-a", "--delete", "-e", `ssh -p ${port}`, join(here, "../site/dist/"), `${host}:/srv/zerno-site/app/dist/`], { stdio: "inherit" });
       execFileSync("ssh", ["-p", port, host, "docker restart $(docker ps -q --filter name=zerno-site) >/dev/null"], { stdio: "inherit" });
@@ -971,6 +981,29 @@ async function cmdMoments(sub: string | undefined, slug: string | undefined, arg
 
 const OPEN_ORIGIN = "https://helios-m42.x9b.dev";
 /** The photographer's own page: every open series whole, `src/moments/open.ts`. */
+/** The queue of Threads: the agent's drafts go in, the publisher on dirac is put in place. */
+async function cmdThreads(sub: string | undefined, file: string | undefined): Promise<boolean> {
+  const cfg = siteConfig(), head = { authorization: `Bearer ${cfg.token}`, "content-type": "application/json" };
+  const ask = async (method: string, body?: unknown) => {
+    const r = await fetch(`${cfg.url}/api/agent/threads`, { method, headers: head, body: body === undefined ? undefined : JSON.stringify(body) });
+    const b = (await r.json()) as { posts: ThreadPost[]; error?: string };
+    if (!r.ok) fail(`the review site: ${b.error ?? r.status}`);
+    return b.posts;
+  };
+  const show = (l: ThreadPost[]) => l.forEach((p) => console.log(`${nn(p.n)}  ${p.state.padEnd(10)} ${p.slot ?? p.plan ?? ""}  ${String(p.photos.length).padStart(2)} photos  ${p.name}${p.stats ? `  ${p.stats.views} views, ${p.stats.likes} likes` : ""}${p.permalink ? `  ${p.permalink}` : ""}${p.error ? `  (${p.error})` : ""}`));
+  if (sub === "draft" && file) show(await ask("PUT", JSON.parse(readFileSync(file, "utf8"))));
+  else if (sub === "list") show(await ask("GET"));
+  else if (sub === "deploy") {
+    const host = process.env.GRAIN_BOT_SSH || "mrbzzz@100.92.178.47", port = process.env.GRAIN_BOT_SSH_PORT || "49222", here = dirname(fileURLToPath(import.meta.url));
+    const ssh = (cmd: string) => execFileSync("ssh", ["-p", port, host, cmd], { stdio: ["ignore", "inherit", "inherit"] });
+    ssh("mkdir -p ~/.local/share/zerno-threads");
+    execFileSync("scp", ["-q", "-P", port, join(here, "threads/tick.ts"), `${host}:.local/share/zerno-threads/tick.ts`], { stdio: "inherit" });
+    execFileSync("scp", ["-q", "-P", port, ...["service", "timer"].map((x) => join(here, `../deploy/threads/threads-tick.${x}`)), `${host}:.config/systemd/user/`], { stdio: "inherit" });
+    ssh("~/.local/share/mise/shims/node --experimental-strip-types --no-warnings ~/.local/share/zerno-threads/tick.ts --check && systemctl --user daemon-reload && systemctl --user enable -q --now threads-tick.timer && systemctl --user list-timers --no-pager threads-tick.timer | head -2");
+  } else fail(`zerno threads draft <file>|list|deploy\n\n${HELP.threads}`, 2);
+  return true;
+}
+
 async function cmdOpen(sub: string | undefined): Promise<boolean> {
   if (sub !== "push") fail(`zerno open push\n\n${HELP.open}`, 2);
   if (!existsSync(openStoryPath())) fail(`nothing is open: ${openStoryPath()} is not there`);
@@ -1015,6 +1048,7 @@ async function cmdOpen(sub: string | undefined): Promise<boolean> {
     await openCard(tools.magick, join(dir, slug, "m", cover.file), join(dir, slug, "card.jpg"));
   }
   writeJson(join(dir, "open.json"), home);
+  let given: unknown;
   if (existsSync(pinPlanPath())) {
     const plan: PinPlan = JSON.parse(readFileSync(pinPlanPath(), "utf8")), today = dayAt(Date.now());
     const words = new Map<string, PhotoWords>(Object.entries(existsSync(photoWordsPath()) ? JSON.parse(readFileSync(photoWordsPath(), "utf8")) : {}));
@@ -1024,12 +1058,17 @@ async function cmdOpen(sub: string | undefined): Promise<boolean> {
     for (const n of names) { const p = albums.get(n.key.split("/")[0])!.place; if (!towns.has(n.key) && ["Phuket", "Bangkok"].includes(p)) towns.set(n.key, `${p}, Thailand`); }
     const pins = planPins(plan, albums, words, towns, today), all = pins.boards.flatMap((b) => b.items);
     writeJson(join(dir, "pins.json"), pins);
+    given = pins;
     writeFileSync(pinPlanPath(), JSON.stringify({ ...plan, out: pins.out }, null, 1));
     console.log(`pins: ${all.filter((p) => p.day <= today).length} of ${all.length} out, the last on ${all.map((p) => p.day).sort().at(-1)}`);
   }
   const host = process.env.ZERNO_SITE_SSH || "mrbzzz@100.96.179.125", port = process.env.ZERNO_SITE_SSH_PORT || "49222", to = `${host}:/srv/zerno-moments/data/_open/`;
   // the photos first, the lists that name them after, what is gone last
   for (const more of [["--exclude=*.json"], [], ["--delete"]]) execFileSync("rsync", ["-a", "-e", `ssh -p ${port}`, ...more, `${dir}/`, to], { stdio: "inherit" });
+  // grain shows both queues with the photos as the page names them now
+  const files = Object.fromEntries([...albums].flatMap(([slug, a]) => a.photos.map((p) => [`${slug}/${photoKey(p.file)}`, p.file])));
+  const told = await fetch(`${cfg.url}/api/agent/open`, { method: "PUT", headers: { ...head, "content-type": "application/json" }, body: JSON.stringify({ files, ...(given ? { pins: given } : {}) }) });
+  if (!told.ok) console.error(`the review site was not told of the queues: ${told.status}`);
   console.log(`open: ${albums.size} series, ${[...albums.values()].reduce((k, a) => k + a.photos.length, 0)} photos\n  ${OPEN_ORIGIN}`);
   return true;
 }
@@ -1144,6 +1183,9 @@ async function main(): Promise<void> {
       break;
     case "series":
       ok = await cmdSeries(positionals[0], positionals[1], values.rating);
+      break;
+    case "threads":
+      ok = await cmdThreads(positionals[0], positionals[1]);
       break;
     case "open":
       ok = await cmdOpen(positionals[0]);

@@ -1,0 +1,9 @@
+[Unit]
+Description=Publish the next approved Threads post of grain (zerno src/threads/tick.ts)
+After=network-online.target
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:%h/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/.local/share/mise/shims/node --experimental-strip-types --no-warnings %h/.local/share/zerno-threads/tick.ts
+TimeoutStartSec=20min

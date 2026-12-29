@@ -17,9 +17,10 @@ import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { KeyObject } from "node:crypto";
 import { createHash, timingSafeEqual } from "node:crypto";
-import { Auth, botKey } from "./auth.ts";
+import { Auth, botKey, threadsKey } from "./auth.ts";
 import { isDate, type Published } from "./compose.ts";
 import { SLUG, Store, trackPoints, type SelectionIn, type SeriesIn } from "./store.ts";
+import { checkThread } from "./threads.ts";
 
 // <id>-<copy>[-<version>].jpg of a frame, p<NNN>-s.jpg the cover of a published post
 export const IMAGE = /^(?:(\d+)-(s|m|r|rs)(?:-([A-Za-z0-9]+))?|p\d{3}-s)\.jpg$/;
@@ -49,7 +50,7 @@ const HEADERS = {
   "referrer-policy": "no-referrer",
   "x-robots-tag": "noindex, nofollow, noarchive",
   "strict-transport-security": "max-age=31536000",
-  "content-security-policy": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'",
+  "content-security-policy": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://helios-m42.x9b.dev; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'",
 };
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -145,6 +146,21 @@ export function createSite(opts: SiteOptions): { server: Server; store: Store } 
   // Traefik writes the address it saw into X-Real-Ip itself
   const ipOf = (req: IncomingMessage) => String(req.headers["x-real-ip"] ?? req.socket.remoteAddress ?? "");
 
+  /** The queue of Threads for the agent, which writes the drafts, and for the publisher, which takes a post and settles it. */
+  async function threadsAgent(at: RegExpMatchArray, m: string, req: IncomingMessage, res: ServerResponse): Promise<void> {
+    try {
+      if (m === "GET" && !at[1]) return send(res, 200, { posts: store.threads(clock()) });
+      const b = await json(req);
+      if (m === "PUT" && !at[1] && Array.isArray(b)) store.putThreads(b.map(checkThread));
+      else if (m === "POST" && at[1] === "claim") return send(res, 200, { post: store.claimThread(clock()) });
+      else if (m === "POST" && at[2]) store.settleThread(Number(at[2]), b ?? {});
+      else return send(res, 400, { error: "nothing to do" });
+      return send(res, 200, { posts: store.threads(clock()) });
+    } catch (e) {
+      return send(res, (e as any).code ?? 400, { error: (e as Error).message });
+    }
+  }
+
   async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? "/", "http://site");
     const path = url.pathname;
@@ -193,6 +209,11 @@ export function createSite(opts: SiteOptions): { server: Server; store: Store } 
       if (m === "GET" && path === "/api/bot/logins") return send(res, 200, auth.waiting());
       if (m === "POST" && path === "/api/bot/logout") return auth.endAll(), send(res, 200, { ok: true });
       return send(res, 404, { error: "not found" });
+    }
+    if (equal(req.headers.authorization ?? "", `Bearer ${threadsKey(opts.token)}`)) {
+      const own = path.match(/^\/api\/agent\/threads(?:\/(claim|(\d+)\/settle))?$/);
+      if (!own || m !== (own[1] ? "POST" : "GET")) return send(res, 403, { error: "not for this key" });
+      return threadsAgent(own, m, req, res);
     }
     // open without a login: the page's own code, which holds nothing of the photographer's, and the
     // phone's track with a password of its own
@@ -317,8 +338,33 @@ export function createSite(opts: SiteOptions): { server: Server; store: Store } 
       }
     }
 
+    // the queues of the other networks
+    if (m === "GET" && path === "/api/threads") return send(res, 200, { posts: store.threads(clock()) });
+    if (m === "GET" && path === "/api/pins") return send(res, 200, store.doc("pins") ?? { boards: [] });
+    const th = path.match(/^\/api\/threads\/(?:(approve|unapprove)|(\d+))$/);
+    if (th && (m === "POST" || m === "PUT")) {
+      const b = await json(req);
+      try {
+        if (th[1] && m === "POST" && Array.isArray(b?.posts) && b.posts.every((p: any) => Number.isInteger(p?.n) && Number.isInteger(p.rev))) store.approveThreads(b.posts, th[1] === "approve");
+        else if (th[2] && m === "PUT" && b && ["text", "topic", "drop"].every((k) => b[k] === undefined || typeof b[k] === "string")) store.changeThread(Number(th[2]), b);
+        else return send(res, 400, { error: "nothing to do" });
+        return send(res, 200, { posts: store.threads(clock()) });
+      } catch (e) {
+        return send(res, (e as any).code ?? 400, { error: (e as Error).message });
+      }
+    }
+
     if (path.startsWith("/api/agent/")) {
       if (!agent(req)) return send(res, 401, { error: "agent token required" });
+      const at = path.match(/^\/api\/agent\/threads(?:\/(claim|(\d+)\/settle))?$/);
+      if (at) return threadsAgent(at, m, req, res);
+      if (m === "PUT" && path === "/api/agent/open") {
+        const b = await json(req);
+        if (!b?.files || typeof b.files !== "object" || (b.pins && !Array.isArray(b.pins.boards))) return send(res, 400, { error: "open: {files, pins}" });
+        store.renameThreadPhotos(b.files);
+        if (b.pins) store.putDoc("pins", b.pins, now());
+        return send(res, 200, { ok: true });
+      }
       const as = path.match(/^\/api\/agent\/series\/([a-z0-9-]+)(?:\/(\d+)(\/settle)?)?$/);
       if (as && (m === "PUT" || m === "POST")) {
         const b = await json(req);

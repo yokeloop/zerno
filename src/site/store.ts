@@ -5,6 +5,7 @@
 
 import { DatabaseSync } from "node:sqlite";
 import { cleanTag, firstDay, isDate, isTime, planDates, POST_FRAMES, problems, type Page, type PageOut, type PostFrame, type PostState, type Published, type Series, type SeriesPost } from "./compose.ts";
+import { checkThread, openSlot, planned, type ThreadIn, type ThreadPhoto, type ThreadPost, type ThreadStats } from "./threads.ts";
 import { checkEdit, describe, normalize, NO_EDIT, styleKey, type Base, type Edit } from "./edit.ts";
 
 export { checkEdit, NO_EDIT, type Edit };
@@ -211,6 +212,10 @@ export class Store {
         place TEXT NOT NULL, tags TEXT NOT NULL, frames TEXT NOT NULL, state TEXT NOT NULL, date TEXT, off INTEGER NOT NULL DEFAULT 0,
         dir TEXT, permalink TEXT, PRIMARY KEY (series, n));
       CREATE TABLE IF NOT EXISTS pages (slug TEXT PRIMARY KEY, title TEXT NOT NULL, url TEXT NOT NULL, locked INTEGER NOT NULL, date TEXT NOT NULL, photos INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS threads (
+        n INTEGER PRIMARY KEY, name TEXT NOT NULL, text TEXT NOT NULL, topic TEXT NOT NULL, photos TEXT NOT NULL, state TEXT NOT NULL, rev INTEGER NOT NULL DEFAULT 1,
+        slot TEXT, permalink TEXT, error TEXT, tries INTEGER NOT NULL DEFAULT 0, stats TEXT, at TEXT);
+      CREATE TABLE IF NOT EXISTS docs (key TEXT PRIMARY KEY, json TEXT NOT NULL, at TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS published (number TEXT PRIMARY KEY, title TEXT NOT NULL, date TEXT NOT NULL, permalink TEXT);
     `);
     // before 2026-12-22 a flag was the frame's, in decisions: every selection that shows it takes it over once
@@ -702,5 +707,96 @@ export class Store {
   /** Newest first. */
   published(): Published[] {
     return this.db.prepare("SELECT number, title, date, permalink FROM published ORDER BY date DESC, number DESC").all() as unknown as Published[];
+  }
+
+  // --- the queue of Threads and what goes to Pinterest ---
+
+  threads(now: Date): ThreadPost[] {
+    const rows = this.db.prepare("SELECT * FROM threads ORDER BY n").all() as any[];
+    return planned(rows.map(({ at, ...r }) => ({ ...r, photos: JSON.parse(r.photos), stats: r.stats ? JSON.parse(r.stats) : null })), now.getTime());
+  }
+
+  private thread(n: number): ThreadPost {
+    const r = this.db.prepare("SELECT * FROM threads WHERE n = ?").get(n) as any;
+    if (!r) throw Object.assign(new Error(`no thread ${n}`), { code: 404 });
+    return { ...r, photos: JSON.parse(r.photos) };
+  }
+
+  /** The agent's drafts take the place of its earlier drafts; what the photographer approved or what went out stays. */
+  putThreads(list: ThreadIn[]): void {
+    this.tx(() => {
+      this.db.prepare("DELETE FROM threads WHERE state = 'draft'").run();
+      const busy = new Map<string, number>();
+      for (const r of this.db.prepare("SELECT n, photos FROM threads").all() as any[]) for (const f of JSON.parse(r.photos)) busy.set(f.key, r.n);
+      let n = ((this.db.prepare("SELECT MAX(n) AS n FROM threads").get() as any).n ?? 0) as number;
+      const ins = this.db.prepare("INSERT INTO threads (n, name, text, topic, photos, state) VALUES (?, ?, ?, ?, ?, 'draft')");
+      for (const p of list) {
+        for (const f of p.photos) {
+          if (busy.has(f.key)) throw new Refused(`${f.key} is already in thread ${busy.get(f.key)}`);
+          busy.set(f.key, n + 1);
+        }
+        ins.run(++n, p.name, p.text, p.topic, JSON.stringify(p.photos));
+      }
+    });
+  }
+
+  /** The photographer's words or a photo taken out; an approval is over with any change. */
+  changeThread(n: number, c: { text?: string; topic?: string; drop?: string }): void {
+    const p = this.thread(n);
+    if (p.state === "publishing" || p.state === "published") throw new Refused(`thread ${n} is out already`);
+    const next = checkThread({ ...p, text: c.text ?? p.text, topic: c.topic ?? p.topic, photos: c.drop ? p.photos.filter((f) => f.key !== c.drop) : p.photos });
+    this.db.prepare("UPDATE threads SET text = ?, topic = ?, photos = ?, state = 'draft', rev = rev + 1, error = NULL, tries = 0 WHERE n = ?").run(next.text, next.topic, JSON.stringify(next.photos), n);
+  }
+
+  /** The word before the queue; `revs` names every post with the revision the photographer saw. */
+  approveThreads(revs: { n: number; rev: number }[], yes: boolean): void {
+    this.tx(() => {
+      for (const { n, rev } of revs) {
+        const p = this.thread(n);
+        if (yes && p.rev !== rev) throw new Refused(`thread ${n} has changed since: look at it again`);
+        if (yes ? p.state === "draft" || p.state === "failed" : p.state === "approved") this.db.prepare("UPDATE threads SET state = ?, error = NULL, tries = 0 WHERE n = ?").run(yes ? "approved" : "draft", n);
+        else if (!yes) throw new Refused(`thread ${n} is ${p.state}`);
+      }
+    });
+  }
+
+  /** One approved post for the slot that is open now, taken for good: no slot and no post is given out twice. */
+  claimThread(now: Date): ThreadPost | null {
+    const slot = openSlot(now.getTime());
+    return this.tx(() => {
+      // a publisher that died half-way does not know whether the post is out: only a person can tell
+      this.db.prepare("UPDATE threads SET state = 'failed', error = 'The publisher stopped half-way: look on Threads whether it is out' WHERE state = 'publishing' AND at < ?").run(new Date(now.getTime() - 30 * 60_000).toISOString());
+      if (!slot || this.db.prepare("SELECT 1 FROM threads WHERE slot = ? AND state IN ('publishing', 'published', 'failed')").get(slot)) return null;
+      const r = this.db.prepare("SELECT n FROM threads WHERE state = 'approved' ORDER BY n LIMIT 1").get() as { n: number } | undefined;
+      if (!r) return null;
+      this.db.prepare("UPDATE threads SET state = 'publishing', slot = ?, at = ?, tries = tries + 1 WHERE n = ?").run(slot, now.toISOString(), r.n);
+      return this.thread(r.n);
+    });
+  }
+
+  /** What the publisher tells: it is out, it is not and may be tried again (three times), it failed for good, or how it does. */
+  settleThread(n: number, b: { state?: string; permalink?: string; error?: string; stats?: ThreadStats }): void {
+    const p = this.thread(n);
+    if (b.stats) return void this.db.prepare("UPDATE threads SET stats = ? WHERE n = ?").run(JSON.stringify(b.stats), n);
+    if (p.state !== "publishing") throw new Refused(`thread ${n} is ${p.state}`);
+    if (b.state === "published") this.db.prepare("UPDATE threads SET state = 'published', permalink = ?, error = NULL WHERE n = ?").run(b.permalink ?? null, n);
+    else if (b.state === "again" && p.tries < 3) this.db.prepare("UPDATE threads SET state = 'approved', slot = NULL, error = ? WHERE n = ?").run(b.error ?? "", n);
+    else this.db.prepare("UPDATE threads SET state = 'failed', error = ? WHERE n = ?").run(b.error ?? "", n);
+  }
+
+  putDoc(key: string, value: unknown, now: string): void {
+    this.db.prepare("INSERT OR REPLACE INTO docs (key, json, at) VALUES (?, ?, ?)").run(key, JSON.stringify(value), now);
+  }
+  doc(key: string): any {
+    const r = this.db.prepare("SELECT json FROM docs WHERE key = ?").get(key) as { json: string } | undefined;
+    return r ? JSON.parse(r.json) : null;
+  }
+
+  /** The open page made again: a photo with a new render has a new file name there. */
+  renameThreadPhotos(files: Record<string, string>): void {
+    for (const r of this.db.prepare("SELECT n, photos FROM threads WHERE state <> 'publishing'").all() as any[]) {
+      const photos = JSON.parse(r.photos) as ThreadPhoto[], next = photos.map((f) => ({ ...f, file: files[f.key] ?? f.file }));
+      if (JSON.stringify(next) !== r.photos) this.db.prepare("UPDATE threads SET photos = ? WHERE n = ?").run(JSON.stringify(next), r.n);
+    }
   }
 }

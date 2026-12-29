@@ -229,7 +229,7 @@
       <Albums {go} />
     {:else if screen === "queue"}
       <TopBar title="Queue" large={!wide} />
-      <Queue {go} />
+      <Queue at={url.searchParams.get("at")} {go} />
     {:else if list}
       <TopBar title="Library" large={!wide}>
         {#snippet lead()}{#if !wide}<Mark size={28} />{/if}{/snippet}

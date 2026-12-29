@@ -1,0 +1,10 @@
+[Unit]
+Description=Every ten minutes: the slots of Threads, 13:00 and 16:20 in Asia/Bangkok, are kept by grain
+
+[Timer]
+OnCalendar=*:2/10
+Persistent=false
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

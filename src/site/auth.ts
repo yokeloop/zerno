@@ -26,6 +26,8 @@ const same = (a: string, b: string) => {
 
 /** The key of the bot's calls, made of the agent's token: dirac holds this one and cannot be the agent. */
 export const botKey = (token: string): string => createHmac("sha256", token).update("grain bot").digest("hex");
+/** The key of the Threads publisher on dirac: it reads and settles that queue and nothing else. */
+export const threadsKey = (token: string): string => createHmac("sha256", token).update("threads publisher").digest("hex");
 
 /** "Chrome on Android", for the question in the bot. */
 export function deviceOf(ua: string): string {
