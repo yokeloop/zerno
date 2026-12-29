@@ -87,6 +87,19 @@ const HEADERS = {
 /** The open page is there to be found and shared: by search engines and messengers alike. */
 const OPEN_HEADERS = { ...HEADERS, "x-robots-tag": "all", "referrer-policy": "strict-origin-when-cross-origin" };
 
+/** The day in Asia/Bangkok. */
+export const dayAt = (ms: number): string => new Date(ms + 7 * 3_600_000).toISOString().slice(0, 10);
+
+/** The RSS feed of a Pinterest board: the photos whose day has come, the latest first (pins.ts gives the days). */
+export function feedOf(board: { title: string; items: { key: string; slug: string; photo: string; file: string; title: string; text: string; day: string }[] }, origin: string, dir: string, today: string): string {
+  const items = board.items.filter((p) => p.day <= today).reverse().flatMap((p) => {
+    const f = join(dir, p.slug, "m", p.file), image = `${origin}/${p.slug}/m/${p.file}`;
+    if (!existsSync(f)) return [];
+    return [`<item><title>${esc(p.title)}</title><link>${origin}/${p.slug}?photo=${encodeURIComponent(p.photo)}</link><guid isPermaLink="false">${esc(p.key)}</guid><description>${esc(p.text)}</description><pubDate>${new Date(`${p.day}T00:00:00+07:00`).toUTCString()}</pubDate><enclosure url="${image}" length="${statSync(f).size}" type="image/jpeg"/><media:content url="${image}" medium="image" type="image/jpeg"/></item>`];
+  });
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/"><channel><title>${esc(board.title)}</title><link>${origin}/</link><description>${esc(board.title)}, photographs by Ivan Hilkov</description>\n${items.join("\n")}\n</channel></rss>\n`;
+}
+
 export function createMoments(opts: { data: string; secret: string; openHost?: string; page?: string; now?: () => number }): Server {
   if (!opts.secret || opts.secret.length < 32) throw new Error("the cookie key is 32 characters or more");
   const clock = opts.now ?? Date.now;
@@ -189,6 +202,8 @@ export function createMoments(opts: { data: string; secret: string; openHost?: s
     if (path === "/sitemap.xml") return answer(res, 200, "application/xml", `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${["", ...series.map((s) => s.slug)].map((s) => `<url><loc>${origin}/${s}</loc></url>`).join("")}</urlset>\n`, OPEN_HEADERS);
     if (path === "/favicon.ico") return answer(res, 200, "image/png", page("favicon.png"), { ...OPEN_HEADERS, "cache-control": "public, max-age=86400" });
     if (path === "/open.json") return answer(res, 200, "application/json; charset=utf-8", JSON.stringify(home), OPEN_HEADERS);
+    const feed = path.match(/^\/pins\/([a-z0-9-]+)\.xml$/)?.[1], board = feed && json("pins.json")?.boards.find((b: any) => b.slug === feed);
+    if (board) return answer(res, 200, "application/rss+xml; charset=utf-8", feedOf(board, origin, dir, dayAt(clock())), OPEN_HEADERS);
     const at = path.match(/^\/([a-z0-9-]*)(?:\/(.*))?$/), slug = at?.[1] ?? "", rest = at?.[2] ?? "";
     const own = series.find((s) => s.slug === slug);
     if (!at || (slug && !own) || (!slug && rest)) return shown(res, 404, home, origin);

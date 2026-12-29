@@ -58,6 +58,8 @@ import { bangkokDay, putPage, removePage, cacheDir as siteCacheDir, checkRequest
 import { nn, problems } from "./site/compose.ts";
 import { publishedHere, runQueue } from "./site/queue.ts";
 import { albumOfFolders, albumOfSeries, card as openCard, homeOf, makeCopies, openDir, openStoryPath, writeJson, type Copy, type OpenAlbum, type OpenStory } from "./moments/open.ts";
+import { photoKey, photoWordsPath, pinPlanPath, planPins, townOf, type PhotoWords, type PinPlan } from "./moments/pins.ts";
+import { dayAt } from "./moments/server.ts";
 import { buildAlbum, lockAlbum, momentsDir, pickedFor, readyPath, readPasswords, setPassword, storyPath, type Story } from "./moments/build.ts";
 import type { SitePicks } from "./series/picks.ts";
 import { takenDates } from "./series/taken.ts";
@@ -1013,6 +1015,18 @@ async function cmdOpen(sub: string | undefined): Promise<boolean> {
     await openCard(tools.magick, join(dir, slug, "m", cover.file), join(dir, slug, "card.jpg"));
   }
   writeJson(join(dir, "open.json"), home);
+  if (existsSync(pinPlanPath())) {
+    const plan: PinPlan = JSON.parse(readFileSync(pinPlanPath(), "utf8")), today = dayAt(Date.now());
+    const words = new Map<string, PhotoWords>(Object.entries(existsSync(photoWordsPath()) ? JSON.parse(readFileSync(photoWordsPath(), "utf8")) : {}));
+    const names = [...albums].flatMap(([slug, a]) => a.photos.map((p) => ({ key: `${slug}/${photoKey(p.file)}`, id: Number(photoKey(p.file).match(/(\d+)$/)?.[1]) })));
+    const taken = readCatalog(names.map((n) => n.id).filter(Boolean)), towns = new Map(names.flatMap((n) => { const t = townOf(taken.get(n.id)?.places ?? []); return t ? [[n.key, t] as const] : []; }));
+    // a photo the catalog has no place for takes the only place of its series
+    for (const n of names) { const p = albums.get(n.key.split("/")[0])!.place; if (!towns.has(n.key) && ["Phuket", "Bangkok"].includes(p)) towns.set(n.key, `${p}, Thailand`); }
+    const pins = planPins(plan, albums, words, towns, today), all = pins.boards.flatMap((b) => b.items);
+    writeJson(join(dir, "pins.json"), pins);
+    writeFileSync(pinPlanPath(), JSON.stringify({ ...plan, out: pins.out }, null, 1));
+    console.log(`pins: ${all.filter((p) => p.day <= today).length} of ${all.length} out, the last on ${all.map((p) => p.day).sort().at(-1)}`);
+  }
   const host = process.env.ZERNO_SITE_SSH || "mrbzzz@100.96.179.125", port = process.env.ZERNO_SITE_SSH_PORT || "49222", to = `${host}:/srv/zerno-moments/data/_open/`;
   // the photos first, the lists that name them after, what is gone last
   for (const more of [["--exclude=*.json"], [], ["--delete"]]) execFileSync("rsync", ["-a", "-e", `ssh -p ${port}`, ...more, `${dir}/`, to], { stdio: "inherit" });

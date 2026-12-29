@@ -9,7 +9,7 @@
   let { slug, home }: { slug: string; home: Home } = $props();
   // svelte-ignore state_referenced_locally
   let open = $state.raw<Open>(), failed = $state(false), at = $state<number | null>(null);
-  fetch(`/${slug}/album.json`).then(async (r) => { if (!r.ok) throw new Error(String(r.status)); open = await r.json(); tick().then(() => document.getElementById(location.hash.slice(1))?.scrollIntoView({ behavior: "instant" })); document.title = `${open!.title} – ${home.name}`; }).catch(() => (failed = true));
+  fetch(`/${slug}/album.json`).then(async (r) => { if (!r.ok) throw new Error(String(r.status)); open = await r.json(); tick().then(() => { document.getElementById(location.hash.slice(1))?.scrollIntoView({ behavior: "instant" }); fromPin(); }); document.title = `${open!.title} – ${home.name}`; }).catch(() => (failed = true));
 
   const shots = $derived<Shot[]>((open?.photos ?? []).map((p, n, all) => ({ ...p, n, date: p.taken.slice(0, 10), time: "", from: 0, to: all.length - 1 })));
   // a wide frame stands alone over the whole width, what is between two of them is a grid
@@ -32,6 +32,14 @@
 
   const thumb = (n: number) => document.querySelector<HTMLElement>(`[data-n="${n}"]`);
   function show(n: number) { flushSync(() => (at = n)); history.scrollRestoration = "manual"; history.pushState({ photo: true }, ""); }
+  /** A pin of Pinterest leads to its photo, ?photo=<name>: the viewer opens on it, the series is behind. */
+  function fromPin() {
+    const name = new URLSearchParams(location.search).get("photo"), n = name ? shots.findIndex((s) => s.file === `${name}.jpg` || s.file.startsWith(`${name}-`)) : -1;
+    if (n < 0) return;
+    history.replaceState(null, "", `/${slug}`);
+    thumb(n)?.scrollIntoView({ block: "center", behavior: "instant" });
+    show(n);
+  }
   function closed() {
     if (at === null) return;
     const n = at;

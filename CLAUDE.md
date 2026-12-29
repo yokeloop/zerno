@@ -46,6 +46,7 @@ Read the state before proposing anything, with read-only commands:
 - One country per post (Russia and Thailand are never mixed unless the photographer asks); a frame never repeats across posts. Filter candidates by place (day folder, date, keyword) before choosing.
 - At most one personal frame per post.
 - Captions are in English, no emoji.
+- Everything the public sees is in English only: captions, titles, tags, alt texts, board names, profiles, on Instagram, Threads, Pinterest and the open page. Nothing Russian, no Russian hashtag (photographer, 2026-12-29). Only the family albums behind a password stay in Russian.
 - Every post carries hashtags: at most 5 (Instagram's limit since 2025-12-18), the set chosen for that post from the series' pool (street, the place, film and the camera, the post's own theme), not one set for all; posts without them reached few people (photographer, 2026-12-22).
 - In a series the order of the frames inside each post and the order of the posts are the photographer's and are kept exactly as set; the agent proposes an order only as a first draft.
 - A named series (like «Spectrum», «Silent Voice of Asia») may mix countries when the photographer makes it one; its posts are 10 frames each and the place line of each caption names the places of its frames.
