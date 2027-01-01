@@ -2,6 +2,20 @@
 
 Newest first. Written by `/journal` (`.claude/skills/journal/SKILL.md`); times are UTC.
 
+## 2027-01-01
+
+### 16:34 UTC — c41, a film lab for the photos of a phone, is built and live; the edits of the new selections are in the RAF
+
+**What done:** The photographer's Kodak Charmera and phone photos needed a way without the laptop. First a study of web formats (`docs/plans/grain-light.md`), then an application of its own, c41: rolls, the editor of grain, Develop makes numbered versions, photos go to the phone, to a ZIP or into the chat; Rust, Postgres, Svelte, the bot @c41app. Later the same day, from the photographer's use of it: an app to install (works without a connection, Share from the gallery and out of it), buttons to turn a photo beside the crop, grain that is seen, windows that take a new version by themselves, a look for the whole roll with looks used before offered to a new one, many photos turned or dressed at once, DNG of the Pixel 10 developed on the server, a JPEG and a DNG of one shot joined into one photo, `/app` in the bot. Before that in this long session, since 24 December: the page for Pinterest with its RSS feeds, Threads published from dirac, the three sources of the queue.
+**Frames:** `site apply` carried 137 of 137 edits of the new selections into the RAF; preview check 10.736, the limit 11.58. 1546 and 1557 (Under sail) came out clearly darker than the preview. The catalog: 3946 frames, 189 rated, 5 flagged, 122 rejected.
+**Posts:** the queue reaches 2027-01-31 (084 Loose Ends); nothing was drafted from the newest selections. In c41: 204 photos loaded, 16 of them DNG; the DNG roll was developed in 57 s without a failure.
+**Code:** here only documents; `~/c41`: `dc08324`…`4ab5a78`.
+**Photographer's decisions:** c41 is apart from grain, free, open source, without posting; neutral names for films, because those of brands are not ours; «посты не собирай» for the newest selections; what was edited by hand is never changed by a new look of the roll: «не трогать»; a roll has its colour as a film has; JPEG and DNG are the same to the user, both of one shot are one photo; do not ask the photographer to compare them: «зачем?»; «Бэкапы не нужны на телефоне и на карточке все останется».
+**Gotcha worth keeping:** in c41: a worker of an installed page that clears old caches while it becomes active may hold every screen up; Telegram's windows may keep no cookies and never look for a new page by themselves; a preview and a server engine must change together (`CLAUDE.md` there). A DNG coded with a bare power near black turns noise into coloured specks.
+**Still open:** installing c41 and sharing from the gallery were tried on the laptop only, not on the Pixel; the joining of pairs was tried on made-up files, no real pair has been loaded; the DNG developing was tuned on three photos of a room. The key of the c41 bot was sent in a chat: `/revoke` advised, then replace it in `~/.config/c41/bot.env` and Dokploy. The canvas of c41 is behind the app, the grain canvas too. Not built in c41: sign-in by mail, HEIC, deleting single photos.
+**Next:** ask what the photographer found in the developed DNG photos and on the phone, and mend that in `~/c41` first. In zerno wait for the word to draft posts: `under-sail` has 8 frames unmarked, `mirror-sky` 13, Finish is pressed on `empty-floor` only; look at 1546 and 1557 before they go anywhere. About 2027-01-09 read the numbers of Threads and Instagram. The text of the Instagram profile and frames 1718, 1719, 1720, 1724 wait for an answer.
+**Commit:** `921eb17`, `89cc732`, `dce400b`, `a8341a3`, `self`; c41 `4ab5a78`
+
 ## 2026-12-24
 
 ### 17:24 UTC — the photographer's own page is open to everybody, eleven more posts in the queue, the calendar of a post shows the months ahead
