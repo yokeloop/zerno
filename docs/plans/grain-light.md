@@ -1,6 +1,6 @@
 # grain light: JPEG photos edited in the browser, and a light stand-in for RAF
 
-Asked by the photographer on 2027-01-01. Research done, nothing built; waits for the photographer's word.
+Asked by the photographer on 2027-01-01. Built the same day as a project of its own, c41 (`yokeloop/c41`, `~/c41`, https://c41.x9b.dev), not in grain: what follows is the research it began with. Open below is answered: the base Pixel 10 saves a true Bayer DNG, and c41 develops it on its server through LibRaw, without JPEG XL.
 
 ## The wish
 

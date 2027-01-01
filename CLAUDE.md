@@ -89,6 +89,10 @@ Both take their photos from the open page, apart from Instagram and not waiting 
 - **Threads**: up to 20 photos a post, one country a post, 13:00 and 16:20 in Asia/Bangkok. `pnpm zerno threads draft <file>` puts the agent's drafts into the tab, Approve there is the photographer's word and the agent never calls it; approved posts take the next slots in their order. The publisher is `src/threads/tick.ts` under `threads-tick.timer` on dirac (`pnpm zerno threads deploy`), with a key of its own that opens this queue only; it renews its token itself, tells the photographer in Telegram and reads the numbers of the posts every three hours. The token on the laptop is a copy that grows old. A post that broke off in the middle becomes `failed` and waits for a person: never publish it by hand before looking at the profile. The place tag of Threads works only after Meta's review of the app, so the town stands in the text.
 - Kept out of both: Kecak, the boarding pass 3482, what the rules of the networks frown on.
 
+## c41
+
+JPEG and DNG of the photographer's phone and of small cameras do not go through OmaRAW or grain: they are edited in c41, a separate project (photographer, 2027-01-01) in `~/c41` (`yokeloop/c41`, public, AGPL-3.0; https://c41.x9b.dev, bot @c41app, Dokploy on fermi, project `c41`). Its rules are in its own `CLAUDE.md`: everything in English, no secret and no machine name in the repository. Secrets: `~/.config/c41/`. Posts are not made from it.
+
 ## What you do not touch without the photographer's word
 
 - Ratings, flags and colour labels, in the catalog and on the review site. OmaRAW itself refuses `setRating`, `setFlag` and `setLabel` from the command line: the photographer sets them in the OmaRAW window.
